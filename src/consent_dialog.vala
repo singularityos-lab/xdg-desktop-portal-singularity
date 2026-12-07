@@ -82,6 +82,7 @@ namespace Singularity.Portal {
                     build_selection(card, true);
                     break;
                 default:
+                    if (_request.get_choices().length > 0) build_choice_row(card);
                     build_buttons(card, false);
                     break;
             }

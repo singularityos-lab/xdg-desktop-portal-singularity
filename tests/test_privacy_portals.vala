@@ -139,7 +139,7 @@ class FakeRunner : Object, ConsentRunner {
 }
 
 void test_access_portal() {
-    var runner = new FakeRunner(new ConsentResult(0));
+    var runner = new FakeRunner(new ConsentResult(0, "hour"));
     var portal = new AccessPortal(null, runner);
     var loop = new MainLoop();
     uint32 response = 99;
@@ -161,9 +161,21 @@ void test_access_portal() {
     assert(runner.last.kind == "access");
     assert(runner.last.icon == "find-location-symbolic");
     assert(runner.last.grant_label == "Grant Access");
+    assert(runner.last.get_choices().length == 4);
+    assert(runner.last.choice == "open");
+    var leases = Singularity.Privacy.Leases.load();
+    assert(leases.size == 1);
+    assert(leases[0].app_id == "org.example.Map");
+    assert(leases[0].category == "location");
+    assert(leases[0].kind == Singularity.Privacy.LeaseKind.HOUR);
+    assert(leases[0].until - leases[0].granted == TimeSpan.HOUR);
+    assert(AccessPortal.category_for_icon("camera-web-symbolic") == "camera");
+    assert(AccessPortal.category_for_icon("dialog-question-symbolic") == null);
 }
 
 int main(string[] args) {
+    string state = DirUtils.make_tmp("portal-test-XXXXXX");
+    Environment.set_variable("XDG_STATE_HOME", state, true);
     Test.init(ref args);
     Test.add_func("/privacy/consent/request", test_consent_request_round_trip);
     Test.add_func("/privacy/consent/result", test_consent_result_round_trip);

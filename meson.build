@@ -33,8 +33,10 @@ pipewire_libs   = run_command('pkg-config', '--libs',   'libpipewire-0.3', check
 if meson.is_subproject()
   libsingularity_subproj = subproject('libsingularity')
   libsingularity_dep = libsingularity_subproj.get_variable('libsingularity_dep')
+  libsingularity_system_dep = libsingularity_subproj.get_variable('libsingularity_system_dep')
 else
   libsingularity_dep = dependency('singularity-1.0')
+  libsingularity_system_dep = dependency('singularity-system-1.0')
 endif
 
 # Protocols
@@ -139,6 +141,7 @@ executable('xdg-desktop-portal-singularity',
     wayland_client_dep,
     posix_dep,
     libsingularity_dep,
+    libsingularity_system_dep,
     cc.find_library('m')
   ],
   c_args: pipewire_cflags,
@@ -200,7 +203,7 @@ privacy_portals_test = executable(
     'src/access.vala',
   ) + [tl_proto_c, tl_proto_h],
   include_directories: include_directories('src'),
-  dependencies: [gio_dep, gio_unix_dep, json_dep, wayland_client_dep],
+  dependencies: [gio_dep, gio_unix_dep, json_dep, wayland_client_dep, gee_dep, libsingularity_system_dep],
 )
 
 test(

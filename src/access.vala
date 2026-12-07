@@ -40,10 +40,37 @@ namespace Singularity.Portal {
             var deny = options.lookup("deny_label");
             if (deny != null && deny.is_of_type(VariantType.STRING)) request.deny_label = deny.get_string();
 
+            string? category = app_id != "" ? category_for_icon(request.icon) : null;
+            if (category != null) {
+                request.choice_title = _("How Long");
+                request.choice = Privacy.LeaseKind.WHILE_OPEN.to_id();
+                Privacy.LeaseKind[] kinds = { Privacy.LeaseKind.ONCE, Privacy.LeaseKind.HOUR,
+                                              Privacy.LeaseKind.WHILE_OPEN, Privacy.LeaseKind.ALWAYS };
+                foreach (var kind in kinds) request.add_choice(new ConsentItem(kind.to_id(), kind.label()));
+            }
+
             PortalRequest? portal_request = _conn != null ? new PortalRequest(_conn, handle) : null;
             var result = yield _runner.ask(request, portal_request != null ? portal_request.cancellable : null);
             if (portal_request != null) portal_request.unexport();
             response = result.response;
+            if (category != null && result.granted) {
+                Privacy.Leases.grant(app_id, category, Privacy.LeaseKind.from_id(result.choice));
+            }
+        }
+
+        public static string? category_for_icon(string icon) {
+            switch (icon) {
+                case "camera-web-symbolic":
+                case "camera-photo-symbolic":
+                    return "camera";
+                case "audio-input-microphone-symbolic":
+                    return "microphone";
+                case "find-location-symbolic":
+                case "location-services-active-symbolic":
+                    return "location";
+                default:
+                    return null;
+            }
         }
     }
 }
