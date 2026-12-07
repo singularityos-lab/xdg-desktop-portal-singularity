@@ -144,7 +144,7 @@ executable('xdg-desktop-portal-singularity',
   ],
   c_args: pipewire_cflags,
   link_args: pipewire_libs,
-  vala_args: ['--pkg=gtk4-unix-print', '--pkg=gtk4-wayland', '--vapidir=' + meson.current_source_dir() / 'src', '--vapidir=' + sharing_host_vapidir, '--pkg=rd_wayland'],
+  vala_args: ['--pkg=sit-1-unix-print', '--pkg=sit-1-wayland', '--vapidir=' + meson.current_source_dir() / 'src', '--vapidir=' + sharing_host_vapidir, '--pkg=rd_wayland'],
   install: true,
   install_dir: get_option('libexecdir')
 )
