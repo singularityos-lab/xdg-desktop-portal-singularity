@@ -1,5 +1,5 @@
 using GLib;
-using Gtk;
+using Sit;
 
 namespace Singularity.Portal {
 
@@ -41,10 +41,10 @@ namespace Singularity.Portal {
             results = new HashTable<string, Variant>(str_hash, str_equal);
             var initial = Singularity.Print.PresetStore.get_default().last_used(app_id) ?? new Singularity.Print.JobOptions();
             try {
-                var gtk_settings = new Gtk.PrintSettings.from_gvariant(to_vardict(settings_in));
+                var gtk_settings = new Sit.PrintSettings.from_gvariant(to_vardict(settings_in));
                 initial.from_gtk_settings(gtk_settings);
                 if (page_setup_in.size() > 0) {
-                    var ps = new Gtk.PageSetup.from_gvariant(to_vardict(page_setup_in));
+                    var ps = new Sit.PageSetup.from_gvariant(to_vardict(page_setup_in));
                     initial.media = Singularity.Print.Media.keyword_for_paper(ps.get_paper_size());
                     initial.landscape = ps.get_orientation() == PageOrientation.LANDSCAPE
                         || ps.get_orientation() == PageOrientation.REVERSE_LANDSCAPE;
@@ -163,7 +163,7 @@ namespace Singularity.Portal {
 
         private async Singularity.Print.PrintDialog? show_dialog(ObjectPath handle, string app_id, string parent_window,
                                                                   string title, Singularity.Print.JobOptions initial) {
-            if (!gtk_ready && !(gtk_ready = Gtk.init_check())) {
+            if (!gtk_ready && !(gtk_ready = Sit.init_check())) {
                 warning("Print portal: no display for the print dialog");
                 return null;
             }
@@ -192,10 +192,10 @@ namespace Singularity.Portal {
             return dialog;
         }
 
-        private static void parent_to(Gtk.Window window, string parent_window) {
+        private static void parent_to(Sit.Window window, string parent_window) {
             if (!parent_window.has_prefix("wayland:")) return;
             string handle = parent_window.substring("wayland:".length);
-            ((Gtk.Widget) window).realize.connect(() => {
+            ((Sit.Widget) window).realize.connect(() => {
                 var toplevel = window.get_surface() as Gdk.Wayland.Toplevel;
                 if (toplevel != null && !toplevel.set_transient_for_exported(handle))
                     debug("Cannot parent print dialog to %s", handle);

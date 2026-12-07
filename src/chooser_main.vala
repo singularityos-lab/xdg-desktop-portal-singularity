@@ -1,9 +1,9 @@
 using GLib;
-using Gtk;
+using Sit;
 
 namespace Singularity.Portal {
 
-    public class ScreenCastChooserApp : Gtk.Application {
+    public class ScreenCastChooserApp : Sit.Application {
         private ScreenCastSource[] _sources;
 
         public ScreenCastChooserApp (ScreenCastSource[] sources) {
@@ -15,7 +15,7 @@ namespace Singularity.Portal {
         }
 
         protected override void activate () {
-            var settings = Gtk.Settings.get_default ();
+            var settings = Sit.Settings.get_default ();
             if (settings != null)
                 settings.gtk_theme_name = "Singularity";
 
@@ -46,13 +46,13 @@ namespace Singularity.Portal {
                 style_manager.apply_accent_color (color, wallpaper_path);
             }
 
-            var icon_css = new Gtk.CssProvider ();
+            var icon_css = new Sit.CssProvider ();
             icon_css.load_from_string (
                 ".screencast-picker-dialog image { -gtk-icon-style: symbolic; }");
-            Gtk.StyleContext.add_provider_for_display (
+            Sit.StyleContext.add_provider_for_display (
                 Gdk.Display.get_default (),
                 icon_css,
-                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+                Sit.STYLE_PROVIDER_PRIORITY_APPLICATION);
 
             hold ();
             var picker = new ScreenCastSourcePicker (this, _sources);

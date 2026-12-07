@@ -1,5 +1,5 @@
 using GLib;
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Portal {
@@ -16,7 +16,7 @@ namespace Singularity.Portal {
 
         public ConsentDialog(GLib.Application? app, ConsentRequest request) {
             Object(
-                application: app as Gtk.Application,
+                application: app as Sit.Application,
                 anchor_top: true,
                 anchor_bottom: true,
                 anchor_left: true,

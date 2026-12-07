@@ -1,6 +1,6 @@
 using GLib;
-using Gtk;
-using GtkLayerShell;
+using Sit;
+using Sit.LayerShell;
 using Singularity.Widgets;
 using Singularity.Shell;
 

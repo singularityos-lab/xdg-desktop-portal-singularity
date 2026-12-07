@@ -1,9 +1,9 @@
 using GLib;
-using Gtk;
+using Sit;
 
 namespace Singularity.Portal {
 
-    public class ConsentApp : Gtk.Application {
+    public class ConsentApp : Sit.Application {
         private ConsentRequest _request;
 
         public ConsentApp(ConsentRequest request) {
@@ -12,7 +12,7 @@ namespace Singularity.Portal {
         }
 
         protected override void activate() {
-            var settings = Gtk.Settings.get_default();
+            var settings = Sit.Settings.get_default();
             if (settings != null) settings.gtk_theme_name = "Singularity";
             Singularity.Style.StyleManager.pin_brand_themes();
             var style_manager = Singularity.Style.StyleManager.get_default();
