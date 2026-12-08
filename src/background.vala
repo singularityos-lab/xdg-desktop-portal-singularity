@@ -93,8 +93,8 @@ namespace Singularity.Portal {
             request.app_name = display;
             request.icon = "system-run-symbolic";
             request.title = _("%s Is Running in the Background").printf(display);
-            request.subtitle = _("It has no open windows. Background apps can use power and data.");
-            request.body = _("You can change this later in Settings, Privacy, Background Activity.");
+            request.subtitle = _("No open windows. Background apps use power and data.");
+            request.body = _("Changeable in Settings, Privacy, Background Activity.");
             request.deny_label = _("Stop and Don't Allow");
             request.add_item(new ConsentItem("allow", _("Allow"), _("Let it keep running in the background")));
             request.add_item(new ConsentItem("once", _("This Time"), _("Ask again next time it starts")));

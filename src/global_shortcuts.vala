@@ -134,8 +134,8 @@ namespace Singularity.Portal {
             request.title = request.app_name != ""
                 ? _("Allow %s to Use Global Shortcuts?").printf(request.app_name)
                 : _("Allow an App to Use Global Shortcuts?");
-            request.subtitle = _("These shortcuts work even when the app is in the background.");
-            request.body = _("You can change or remove them at any time in Settings, Privacy.");
+            request.subtitle = _("Shortcuts work while the app is in the background.");
+            request.body = _("Changeable in Settings, Privacy.");
             request.grant_label = _("Allow");
 
             StoredShortcut[] pending = {};

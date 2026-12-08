@@ -220,8 +220,8 @@ namespace Singularity.Portal {
             request.icon = state.app_id != "" ? state.app_id : "preferences-desktop-remote-desktop";
             request.title = name != "" ? _("Let %s Control This Computer?").printf (name)
                 : _("Let an App Control This Computer?");
-            request.subtitle = _("It will be able to see the screen and use the mouse and keyboard.");
-            request.body = _("You can stop it at any time from the top bar.");
+            request.subtitle = _("The app sees the screen and uses the mouse and keyboard.");
+            request.body = _("Stop it from the top bar.");
             request.grant_label = _("Allow");
             request.deny_label = _("Deny");
             if ((state.requested_devices & REMOTE_DEVICE_POINTER) != 0)

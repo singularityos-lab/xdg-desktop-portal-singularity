@@ -76,7 +76,7 @@ namespace Singularity.Portal {
             request.title = request.app_name != ""
                 ? _("Allow %s to Use USB Devices?").printf(request.app_name)
                 : _("Allow an App to Use USB Devices?");
-            request.subtitle = _("The app gets direct access to the devices you choose.");
+            request.subtitle = _("Direct access to the selected devices.");
             request.body = _("Access ends when the app releases the device or quits.");
             foreach (var device in devices) {
                 bool writable = false;
