@@ -124,14 +124,14 @@ namespace Singularity.Portal {
                 string? schemas_dir = null;
                 try {
                     string exe = FileUtils.read_link("/proc/self/exe");
-                    string exe_dir = Path.get_dirname(exe);
-                    string candidate = Path.build_filename(exe_dir, "singularity-files");
+                    string exe_dir = GLib.Path.get_dirname(exe);
+                    string candidate = GLib.Path.build_filename(exe_dir, "singularity-files");
                     if (FileUtils.test(candidate, FileTest.IS_EXECUTABLE)) {
                         files_bin = candidate;
                     }
                     // GSettings schema dir: <install_prefix>/share/glib-2.0/schemas
-                    string candidate_schemas = Path.build_filename(
-                        Path.get_dirname(exe_dir), "share", "glib-2.0", "schemas");
+                    string candidate_schemas = GLib.Path.build_filename(
+                        GLib.Path.get_dirname(exe_dir), "share", "glib-2.0", "schemas");
                     if (FileUtils.test(candidate_schemas, FileTest.IS_DIR)) {
                         schemas_dir = candidate_schemas;
                     }

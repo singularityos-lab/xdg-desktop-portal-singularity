@@ -13,7 +13,7 @@ namespace Singularity.Portal {
 
         protected override void activate() {
             var settings = Sit.Settings.get_default();
-            if (settings != null) settings.gtk_theme_name = "Singularity";
+            if (settings != null) settings.sit_theme_name = "Singularity";
             Singularity.Style.StyleManager.pin_brand_themes();
             var style_manager = Singularity.Style.StyleManager.get_default();
             style_manager.load_theme();
@@ -57,7 +57,7 @@ namespace Singularity.Portal {
             string locale_dir = "/usr/share/locale";
             try {
                 string executable = FileUtils.read_link("/proc/self/exe");
-                locale_dir = Path.build_filename(Path.get_dirname(Path.get_dirname(executable)), "share", "locale");
+                locale_dir = GLib.Path.build_filename(GLib.Path.get_dirname(GLib.Path.get_dirname(executable)), "share", "locale");
             } catch (Error e) {
             }
             Intl.bindtextdomain("xdg-desktop-portal-singularity", locale_dir);

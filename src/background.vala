@@ -107,8 +107,8 @@ namespace Singularity.Portal {
         }
 
         public bool enable_autostart(string app_id, bool enable, string[] commandline, uint32 flags) throws Error {
-            string dir = Path.build_filename(Environment.get_user_config_dir(), "autostart");
-            string path = Path.build_filename(dir, app_id + ".desktop");
+            string dir = GLib.Path.build_filename(Environment.get_user_config_dir(), "autostart");
+            string path = GLib.Path.build_filename(dir, app_id + ".desktop");
             if (!enable) {
                 FileUtils.unlink(path);
                 return false;

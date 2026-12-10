@@ -13,13 +13,13 @@ cc = meson.get_compiler('c')
 valac = meson.get_compiler('vala')
 
 # Dependencies
-gtk4_dep = dependency('sit-1')
+sit_dep = dependency('sit-1')
 gio_dep = dependency('gio-2.0')
 gio_unix_dep = dependency('gio-unix-2.0')
 gee_dep = dependency('gee-0.8')
 json_dep = dependency('json-glib-1.0')
-gtk4_unix_print_dep = dependency('sit-1-unix-print')
-gtk4_wayland_dep = dependency('sit-1-wayland')
+sit_unix_print_dep = dependency('sit-1-unix-print')
+sit_wayland_dep = dependency('sit-1-wayland')
 wayland_client_dep = dependency('wayland-client')
 posix_dep = valac.find_library('posix')
 xkb_dep = dependency('xkbcommon')
@@ -129,13 +129,13 @@ executable('xdg-desktop-portal-singularity',
   include_directories: include_directories('src'),
   dependencies: [
     sharing_host_dep,
-    gtk4_dep,
+    sit_dep,
     gio_dep,
     gio_unix_dep,
     gee_dep,
     json_dep,
-    gtk4_unix_print_dep,
-    gtk4_wayland_dep,
+    sit_unix_print_dep,
+    sit_wayland_dep,
     wayland_client_dep,
     posix_dep,
     libsingularity_dep,
@@ -159,7 +159,7 @@ executable('singularity-screencast-chooser',
     'src/chooser_main.vala',
   ),
   dependencies: [
-    gtk4_dep,
+    sit_dep,
     gio_dep,
     json_dep,
     libsingularity_dep,
@@ -175,7 +175,7 @@ executable('singularity-portal-consent',
     'src/consent_main.vala',
   ),
   dependencies: [
-    gtk4_dep,
+    sit_dep,
     gio_dep,
     gio_unix_dep,
     json_dep,

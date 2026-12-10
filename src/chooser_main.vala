@@ -17,7 +17,7 @@ namespace Singularity.Portal {
         protected override void activate () {
             var settings = Sit.Settings.get_default ();
             if (settings != null)
-                settings.gtk_theme_name = "Singularity";
+                settings.sit_theme_name = "Singularity";
 
             var style_manager = Singularity.Style.StyleManager.get_default ();
             style_manager.load_theme ();
@@ -50,7 +50,7 @@ namespace Singularity.Portal {
             icon_css.load_from_string (
                 ".screencast-picker-dialog image { -gtk-icon-style: symbolic; }");
             Sit.StyleContext.add_provider_for_display (
-                Gdk.Display.get_default (),
+                Sit.Display.get_default (),
                 icon_css,
                 Sit.STYLE_PROVIDER_PRIORITY_APPLICATION);
 
@@ -82,8 +82,8 @@ namespace Singularity.Portal {
             string locale_directory = "/usr/share/locale";
             try {
                 string executable = FileUtils.read_link ("/proc/self/exe");
-                locale_directory = Path.build_filename (
-                    Path.get_dirname (Path.get_dirname (executable)),
+                locale_directory = GLib.Path.build_filename (
+                    GLib.Path.get_dirname (GLib.Path.get_dirname (executable)),
                     "share",
                     "locale");
             } catch (Error caught) {

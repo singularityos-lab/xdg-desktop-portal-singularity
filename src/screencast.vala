@@ -219,8 +219,8 @@ namespace Singularity.Portal {
             const string binary = "singularity-screencast-chooser";
             try {
                 string executable = FileUtils.read_link ("/proc/self/exe");
-                string candidate = Path.build_filename (
-                    Path.get_dirname (executable), binary);
+                string candidate = GLib.Path.build_filename (
+                    GLib.Path.get_dirname (executable), binary);
                 if (FileUtils.test (candidate, FileTest.IS_EXECUTABLE))
                     return candidate;
             } catch (Error caught) {

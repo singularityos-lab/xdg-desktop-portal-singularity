@@ -108,9 +108,9 @@ namespace Singularity.Portal {
                 job.caps = dialog.capabilities;
             }
 
-            string dir = Path.build_filename(Environment.get_user_cache_dir(), "singularity", "print");
+            string dir = GLib.Path.build_filename(Environment.get_user_cache_dir(), "singularity", "print");
             DirUtils.create_with_parents(dir, 0700);
-            string path = Path.build_filename(dir, "portal-%s".printf(Uuid.string_random()));
+            string path = GLib.Path.build_filename(dir, "portal-%s".printf(Uuid.string_random()));
             var file = File.new_for_path(path);
             try {
                 var out_stream = yield file.replace_async(null, false, FileCreateFlags.PRIVATE, Priority.DEFAULT, null);
@@ -196,7 +196,7 @@ namespace Singularity.Portal {
             if (!parent_window.has_prefix("wayland:")) return;
             string handle = parent_window.substring("wayland:".length);
             ((Sit.Widget) window).realize.connect(() => {
-                var toplevel = window.get_surface() as Gdk.Wayland.Toplevel;
+                var toplevel = window.get_surface() as Sit.Wayland.Toplevel;
                 if (toplevel != null && !toplevel.set_transient_for_exported(handle))
                     debug("Cannot parent print dialog to %s", handle);
             });

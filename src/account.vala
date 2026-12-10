@@ -55,7 +55,7 @@ namespace Singularity.Portal {
                 props.get("(v)", out inner);
                 icon = inner.get_string();
             } catch (Error e) {
-                string face = Path.build_filename(home, ".face");
+                string face = GLib.Path.build_filename(home, ".face");
                 if (FileUtils.test(face, FileTest.EXISTS)) {
                     icon = face;
                 }

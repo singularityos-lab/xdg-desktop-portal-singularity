@@ -257,7 +257,7 @@ namespace Singularity.Portal {
         public static string resolve_binary() {
             try {
                 string executable = FileUtils.read_link("/proc/self/exe");
-                string candidate = Path.build_filename(Path.get_dirname(executable), BINARY);
+                string candidate = GLib.Path.build_filename(GLib.Path.get_dirname(executable), BINARY);
                 if (FileUtils.test(candidate, FileTest.IS_EXECUTABLE)) return candidate;
             } catch (Error e) {
             }
