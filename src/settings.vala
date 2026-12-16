@@ -57,13 +57,37 @@ namespace Singularity.Portal {
 
         private const string[] EXTRA_NAMESPACES = {
             "org.gnome.desktop.a11y.interface",
-            "org.gnome.desktop.peripherals.mouse"
+            "org.gnome.desktop.peripherals.mouse",
+            "dev.sinty.desktop"
         };
 
         private const string[] EXTRA_KEYS = {
             "org.gnome.desktop.a11y.interface/high-contrast",
             "org.gnome.desktop.a11y.interface/show-status-shapes",
-            "org.gnome.desktop.peripherals.mouse/double-click"
+            "org.gnome.desktop.peripherals.mouse/double-click",
+            "dev.sinty.desktop/theme-mode",
+            "dev.sinty.desktop/theme-adaptive",
+            "dev.sinty.desktop/theme-adaptive-from",
+            "dev.sinty.desktop/theme-adaptive-to",
+            "dev.sinty.desktop/night-light-enabled",
+            "dev.sinty.desktop/night-light-adaptive",
+            "dev.sinty.desktop/night-light-adaptive-from",
+            "dev.sinty.desktop/night-light-adaptive-to",
+            "dev.sinty.desktop/night-light-dark-theme",
+            "dev.sinty.desktop/night-light-schedule",
+            "dev.sinty.desktop/night-light-sun-from",
+            "dev.sinty.desktop/night-light-sun-to",
+            "dev.sinty.desktop/accent-color",
+            "dev.sinty.desktop/custom-accent-color",
+            "dev.sinty.desktop/singularity-theme",
+            "dev.sinty.desktop/icon-theme",
+            "dev.sinty.desktop/high-contrast",
+            "dev.sinty.desktop/large-text",
+            "dev.sinty.desktop/window-transparency",
+            "dev.sinty.desktop/glass-tint",
+            "dev.sinty.desktop/card-transparency",
+            "dev.sinty.desktop/shell-accent-tint",
+            "dev.sinty.desktop/interface-density"
         };
 
         private HashTable<string, GLib.Settings> _extra_settings =
