@@ -1,0 +1,210 @@
+package main
+
+import singularity.portal
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.fibers
+import std.format
+import std.text
+
+/// What a pretended capture manager was asked for.
+struct captureLog {
+    created i32
+    stopped col.Vec<i32>
+    sourceType u32
+    sourceId String
+    cursors bool
+    node u32
+    empty bool
+    broken bool
+}
+
+fn newLog(node u32) cells.Cell<captureLog> {
+    cells.NewCell(captureLog {
+        created = 0 stopped = col.NewVec<i32>() sourceType = 0 sourceId = "" cursors = false node = node empty = false broken = false
+    })
+}
+
+fn stoppedIn(log cells.Cell<captureLog>, number i32) bool {
+    cells.Read(log, fn(state captureLog) bool capture(number) {
+        var found = false
+        state.stopped.Each(fn(index i32, value i32) void capture(number, &found) {
+            discard index
+            if value == number { found = true }
+        })
+        found
+    })
+}
+
+fn createdIn(log cells.Cell<captureLog>) i32 { cells.Read(log, fn(state captureLog) i32 { state.created }) }
+
+/// Offers a screen and a window that nobody really captures.
+fn pretendedManager(log cells.Cell<captureLog>) CaptureManager {
+    const listing = log.Clone()
+    const making = log.Clone()
+    NewCaptureManager(
+        fn() u32 { 3 },
+        fn(requested u32) col.Vec<portal.ScreenCastSource> capture($listing) {
+            var sources = col.NewVec<portal.ScreenCastSource>()
+            if cells.Read(listing, fn(state captureLog) bool { state.empty }) { return sources }
+            if (requested & 1) != 0 { sources.Push(portal.NewScreenCastSource(1, "WL-1", "WL-1", "")) }
+            if (requested & 2) != 0 { sources.Push(portal.NewScreenCastSource(2, "window-1", "Editor", "test.app")) }
+            sources
+        },
+        fn(sourceType u32, sourceId String, paintCursors bool) Option<ScreenCapture> capture($making) {
+            const screen = sourceType == 1 && sourceId == "WL-1"
+            const window = sourceType == 2 && sourceId == "window-1"
+            if !screen && !window { return .None }
+            const number = cells.Change(making, fn(&state captureLog) i32 capture(sourceType, sourceId, paintCursors) {
+                state.sourceType = sourceType
+                state.sourceId = text.Copy(sourceId)
+                state.cursors = paintCursors
+                state.created += 1
+                state.created
+            })
+            const reading = making.Clone()
+            const failing = making.Clone()
+            const stopping = making.Clone()
+            .Some(NewScreenCapture(
+                fn() u32 capture($reading) { cells.Read(reading, fn(state captureLog) u32 { state.node }) },
+                fn() bool capture($failing) { cells.Read(failing, fn(state captureLog) bool { state.broken }) },
+                fn() void capture($stopping, number) {
+                    stopping.Edit(fn(&state captureLog) void capture(number) { state.stopped.Push(number) })
+                }
+            ))
+        }
+    )
+}
+
+fn firstChooser() SourceChooser {
+    NewSourceChooser(fn(sources col.Vec<portal.ScreenCastSource>, cancel portal.Cancel) portal.ScreenCastChooserResult {
+        fibers.Sleep(1)
+        if cancel.IsCancelled() || sources.Len() == 0 { return .Cancelled }
+        var chosen Option<portal.ScreenCastSelection> = .None
+        sources.Visit(0, fn(source portal.ScreenCastSource) void capture(&chosen) {
+            chosen = .Some(portal.NewScreenCastSelection(source.SourceType, source.SourceId))
+        })
+        const selection = chosen else { return .Cancelled }
+        .Selected(selection)
+    })
+}
+
+fn requestPath(name String) String { "/org/freedesktop/portal/desktop/request/test/" + name }
+
+fn sessionPath(name String) String { "/org/freedesktop/portal/desktop/session/test/" + name }
+
+fn createAndStart(screencast ScreenCastPortal, name String) void {
+    expect(screencast.CreateSession(sessionPath(name)) == 0)
+    expect(screencast.SelectSources(requestPath(name), sessionPath(name), noResults()) == 0)
+    expect(screencast.Start(requestPath(name), sessionPath(name), "test.app").Response == 0)
+}
+
+test "closing a session leaves the others alone" {
+    const log = newLog(42)
+    const screencast = NewScreenCastPortal(.None, pretendedManager(log), firstChooser())
+    createAndStart(screencast, "a")
+    createAndStart(screencast, "b")
+    expect(createdIn(log) == 2)
+    screencast.CloseSession(sessionPath("a"))
+    expect(stoppedIn(log, 1))
+    expect(!stoppedIn(log, 2))
+}
+
+test "a hundred sessions leave nothing behind" {
+    const log = newLog(42)
+    const screencast = NewScreenCastPortal(.None, pretendedManager(log), firstChooser())
+    var index = 0
+    while index < 100 {
+        const name = "repeat_" + format.I64(i64.From(index))
+        index += 1
+        createAndStart(screencast, name)
+        screencast.CloseSession(sessionPath(name))
+        expect(stoppedIn(log, index))
+    }
+    expect(createdIn(log) == 100)
+}
+
+test "closing the request ends the chooser once" {
+    const waited = cells.NewCell(0)
+    const counting = waited.Clone()
+    const chooser = NewSourceChooser(
+        fn(sources col.Vec<portal.ScreenCastSource>, cancel portal.Cancel) portal.ScreenCastChooserResult capture($counting) {
+            discard sources
+            while !cancel.IsCancelled() { fibers.Sleep(1) }
+            counting.Edit(fn(&count i32) void { count += 1 })
+            .Cancelled
+        }
+    )
+    const screencast = NewScreenCastPortal(.None, pretendedManager(newLog(42)), $chooser)
+    expect(screencast.CreateSession(sessionPath("cancel")) == 0)
+    const closing = screencast.Clone()
+    fibers.Start(fn() void capture($closing) {
+        fibers.Sleep(5)
+        closing.CloseRequest(requestPath("select_cancel"))
+    })
+    expect(screencast.SelectSources(requestPath("select_cancel"), sessionPath("cancel"), noResults()) == 1)
+    expect(cells.Read(waited, fn(count i32) i32 { count }) == 1)
+}
+
+test "a window is captured with its cursor" {
+    const log = newLog(42)
+    const screencast = NewScreenCastPortal(.None, pretendedManager(log), firstChooser())
+    var options = sinty.NewVariantBuilder("a{sv}")
+    options.AddEntry("types", sinty.VariantUint32(portal.ScreencastSourceWindow()))
+    options.AddEntry("cursor_mode", sinty.VariantUint32(portal.ScreencastCursorEmbedded()))
+    expect(screencast.CreateSession(sessionPath("window")) == 0)
+    expect(screencast.SelectSources(requestPath("window"), sessionPath("window"), options.End()) == 0)
+    const shown = screencast.Start(requestPath("window"), sessionPath("window"), "test.app")
+    expect(shown.Response == 0)
+    const streams = shown.Results.Lookup("streams") else { panic("no streams") }
+    expect(streams.At(0).At(0).Uint32() == 42)
+    cells.Read(log, fn(state captureLog) bool {
+        expect(state.sourceType == 2 && state.sourceId == "window-1" && state.cursors)
+        true
+    })
+}
+
+test "closing the request ends a start that waits for its stream" {
+    const log = newLog(noNode())
+    const screencast = NewScreenCastPortal(.None, pretendedManager(log), firstChooser())
+    expect(screencast.CreateSession(sessionPath("start_cancel")) == 0)
+    expect(screencast.SelectSources(requestPath("create"), sessionPath("start_cancel"), noResults()) == 0)
+    const closing = screencast.Clone()
+    fibers.Start(fn() void capture($closing) {
+        fibers.Sleep(5)
+        closing.CloseRequest(requestPath("start_cancel"))
+    })
+    expect(screencast.Start(requestPath("start_cancel"), sessionPath("start_cancel"), "test.app").Response == 1)
+    expect(stoppedIn(log, 1))
+}
+
+test "nothing to share is a failure and asks nobody" {
+    const log = newLog(42)
+    log.Edit(fn(&state captureLog) void { state.empty = true })
+    const calls = cells.NewCell(0)
+    const counting = calls.Clone()
+    const chooser = NewSourceChooser(
+        fn(sources col.Vec<portal.ScreenCastSource>, cancel portal.Cancel) portal.ScreenCastChooserResult capture($counting) {
+            discard sources
+            discard cancel
+            counting.Edit(fn(&count i32) void { count += 1 })
+            .Cancelled
+        }
+    )
+    const screencast = NewScreenCastPortal(.None, pretendedManager(log), $chooser)
+    expect(screencast.CreateSession(sessionPath("empty")) == 0)
+    expect(screencast.SelectSources(requestPath("empty"), sessionPath("empty"), noResults()) == 2)
+    expect(cells.Read(calls, fn(count i32) i32 { count }) == 0)
+}
+
+test "a chooser that breaks is not a refusal" {
+    const chooser = NewSourceChooser(fn(sources col.Vec<portal.ScreenCastSource>, cancel portal.Cancel) portal.ScreenCastChooserResult {
+        discard sources
+        discard cancel
+        .Failed
+    })
+    const screencast = NewScreenCastPortal(.None, pretendedManager(newLog(42)), $chooser)
+    expect(screencast.CreateSession(sessionPath("broken")) == 0)
+    expect(screencast.SelectSources(requestPath("broken"), sessionPath("broken"), noResults()) == 2)
+}

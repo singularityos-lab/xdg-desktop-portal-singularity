@@ -1,0 +1,168 @@
+package main
+
+import keyfile
+import singularity.portal
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.services
+import sit.gio
+import std.text
+import texts
+
+fn describeAccess(options sinty.Variant, $runner portal.ConsentRunner) u32 {
+    NewAccessPortal(.None, $runner).AccessDialog(
+        "/org/freedesktop/portal/desktop/request/1_1/t", "org.example.Map", "Allow Map to Access Your Location?",
+        "Map wants to use your location", "", options
+    )
+}
+
+test "triggers become accelerators and words" {
+    expect(ShortcutAccelerator("CTRL+ALT+k") == "<Control><Alt>k")
+    expect(ShortcutAccelerator("LOGO+SHIFT+F5") == "<Super><Shift>F5")
+    expect(ShortcutAccelerator("CTRL+plus") == "<Control>plus")
+    expect(ShortcutAccelerator("<Super>space") == "<Super>space")
+    expect(ShortcutAccelerator("") == "")
+    expect(ShortcutAccelerator("HYPER+x") == "")
+    expect(ShortcutDescription("<Control><Alt>k") == "Ctrl+Alt+K")
+    expect(ShortcutDescription("<Super>F5") == "Super+F5")
+    expect(ShortcutDescription("") == "")
+}
+
+fn shortcut(appId String, id String, description String, accelerator String) StoredShortcut {
+    StoredShortcut { AppId = text.Copy(appId) Id = text.Copy(id) Description = text.Copy(description) Accelerator = text.Copy(accelerator) }
+}
+
+test "stored shortcuts come back" {
+    var list = col.NewVec<StoredShortcut>()
+    list.Push(shortcut("org.example.Player", "play", "Play or pause", "<Super>p"))
+    list.Push(shortcut("org.example.Talk", "mute", "Mute", ""))
+    const parsed = ParseStoredShortcuts(SerializeShortcuts(list))
+    expect(parsed.Len() == 2)
+    parsed.Visit(0, fn(item StoredShortcut) void { expect(item.AppId == "org.example.Player" && item.Accelerator == "<Super>p") })
+    parsed.Visit(1, fn(item StoredShortcut) void { expect(item.Id == "mute" && item.Accelerator == "") })
+    expect(ParseStoredShortcuts(sinty.VariantText("x")).Len() == 0)
+}
+
+test "the shortcut store replaces and finds" {
+    const store = NewMemoryShortcutStore()
+    const changes = cells.NewCell(0)
+    const counted = changes.Clone()
+    discard store.OnChanged(fn() void capture($counted) { counted.Edit(fn(&count i32) void { count += 1 }) })
+    var first = col.NewVec<StoredShortcut>()
+    first.Push(shortcut("a.b.C", "one", "One", "<Super>1"))
+    store.Add(first)
+    var second = col.NewVec<StoredShortcut>()
+    second.Push(shortcut("a.b.C", "one", "One again", "<Super>2"))
+    second.Push(shortcut("a.b.D", "two", "Two", ""))
+    store.Add(second)
+    expect(cells.Read(changes, fn(count i32) i32 { count }) == 2)
+    expect(store.All().Len() == 2)
+    const found = store.Find("a.b.C", "one") else { panic("the shortcut is lost") }
+    expect(found.Accelerator == "<Super>2")
+    expect(store.ForApp("a.b.D").Len() == 1)
+    expect(store.Find("a.b.D", "one").IsNone())
+}
+
+test "running applications and the answers of the background question" {
+    var ids = texts.NewList()
+    ids.Append("org.example.Editor")
+    ids.Append("org.example.Player.desktop")
+    ids.Append("")
+    const states = BackgroundAppStates(ids)
+    expect(states.Len() == 2)
+    const editor = states.Lookup("org.example.Editor") else { panic("the editor is lost") }
+    expect(editor.Uint32() == 1)
+    expect(states.Lookup("org.example.Player").IsSome())
+    expect(BackgroundChoice(portal.NewConsentResult(0, "allow")) == 1)
+    expect(BackgroundChoice(portal.NewConsentResult(0, "forbid")) == 0)
+    expect(BackgroundChoice(portal.NewConsentResult(0, "once")) == 2)
+    expect(BackgroundChoice(portal.NewConsentResult(1, "")) == 2)
+}
+
+test "autostart files hold the quoted command" {
+    var command = texts.NewList()
+    command.Append("player")
+    command.Append("--hidden arg")
+    const contents = AutostartContents("org.example.Player", "Player", command, true)
+    const file = keyfile.Parse(contents, keyfile.NoFlags()) else { panic("the file cannot be read") }
+    const mark = file.String("Desktop Entry", "X-XDP-Autostart") else { panic("no mark") }
+    const run = file.String("Desktop Entry", "Exec") else { panic("no command") }
+    const activatable = file.Boolean("Desktop Entry", "DBusActivatable") else { panic("no activation") }
+    expect(mark == "org.example.Player")
+    expect(run == "player \"--hidden arg\"")
+    expect(activatable)
+    expect(ExecQuote("a$b") == "\"a\\$b\"")
+    expect(ExecQuote("") == "\"\"")
+}
+
+fn usbDevice(id String, info sinty.Variant, access sinty.Variant) sinty.Variant { sinty.VariantTuple3(sinty.VariantText(id), info, access) }
+
+test "USB devices are named and only the chosen ones are given" {
+    var properties = sinty.NewVariantBuilder("a{sv}")
+    properties.AddEntry("ID_VENDOR_FROM_DATABASE", sinty.VariantText("Acme"))
+    properties.AddEntry("ID_MODEL", sinty.VariantText("Flash_Stick"))
+    var known = sinty.NewVariantBuilder("a{sv}")
+    known.AddEntry("properties", properties.End())
+    known.AddEntry("device-file", sinty.VariantText("/dev/bus/usb/001/004"))
+    const info = known.End()
+    expect(UsbDeviceLabel(info) == "Acme Flash Stick")
+    const bare = oneResult("device-file", sinty.VariantText("/dev/bus/usb/001/005"))
+    expect(UsbDeviceLabel(bare) == "/dev/bus/usb/001/005")
+
+    var devices = sinty.NewVariantBuilder("a(sa{sv}a{sv})")
+    devices.Add(usbDevice("one", info, oneResult("writable", sinty.VariantBool(true))))
+    devices.Add(usbDevice("two", bare, noResults()))
+    var consent = portal.NewConsentResult(0, "")
+    consent.Select("one")
+    const selected = UsbSelectedDevices(devices.End(), consent)
+    expect(selected.Len() == 1)
+    expect(selected.At(0).At(0).Text() == "one")
+    expect(selected.At(0).At(1).LookupBool("writable", false))
+}
+
+struct lastQuestion {
+    kind String
+    icon String
+    grant String
+    choice String
+    choices i32
+}
+
+test "the access question offers durations and keeps the lease" {
+    const root = gio.Getenv("TMPDIR")
+    discard gio.Setenv("XDG_STATE_HOME", gio.BuildFilename(if root == "" { "." } else { root }, "portal-" + gio.UuidStringRandom()), true)
+    const seen = cells.NewCell(lastQuestion { kind = "" icon = "" grant = "" choice = "" choices = 0 })
+    const asked = seen.Clone()
+    const runner = portal.NewConsentRunner(fn(request portal.ConsentRequest, cancel portal.Cancel) portal.ConsentResult capture($asked) {
+        discard cancel
+        asked.Edit(fn(&last lastQuestion) void capture(request) {
+            last.kind = text.Copy(request.Kind)
+            last.icon = text.Copy(request.Icon)
+            last.grant = text.Copy(request.GrantLabel)
+            last.choice = text.Copy(request.Choice)
+            last.choices = request.Choices.Len()
+        })
+        portal.NewConsentResult(0, "hour")
+    })
+    var options = sinty.NewVariantBuilder("a{sv}")
+    options.AddEntry("icon", sinty.VariantText("find-location-symbolic"))
+    options.AddEntry("grant_label", sinty.VariantText("Grant Access"))
+    expect(describeAccess(options.End(), $runner) == 0)
+    cells.Read(seen, fn(last lastQuestion) bool {
+        expect(last.kind == "access")
+        expect(last.icon == "find-location-symbolic")
+        expect(last.grant == "Grant Access")
+        expect(last.choices == 4)
+        expect(last.choice == "open")
+        true
+    })
+    const leases = services.PrivacyLeasesLoad()
+    expect(leases.Len() == 1)
+    leases.Visit(0, fn(lease services.PrivacyLease) void {
+        expect(lease.AppId == "org.example.Map" && lease.Category == "location" && lease.Kind == services.LeaseKind.Hour)
+        expect(lease.Until - lease.Granted == 3600000000)
+    })
+    expect(CategoryForIcon("camera-web-symbolic") == "camera")
+    expect(CategoryForIcon("dialog-question-symbolic") == "")
+}

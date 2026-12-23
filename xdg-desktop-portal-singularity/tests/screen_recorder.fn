@@ -1,0 +1,67 @@
+package main
+
+import singularity.portal
+import sinty.cells
+
+test "a capture gives its stream and only its owner stops it" {
+    const log = newLog(57)
+    const recorder = NewScreenRecorder(pretendedManager(log), .None)
+    const started = recorder.StartCapture(portal.ScreencastSourceMonitor(), "WL-1", true, ":1.5") else { panic("no capture") }
+    expect(started.Handle != 0)
+    expect(started.NodeId == 57)
+    expect(cells.Read(log, fn(state captureLog) bool { state.cursors }))
+    expect(recorder.ActiveCaptures() == 1)
+    expect(recorder.StopCapture(started.Handle, ":1.9").IsSome())
+    expect(!stoppedIn(log, 1))
+    expect(recorder.StopCapture(started.Handle, ":1.5").IsNone())
+    expect(stoppedIn(log, 1))
+    expect(recorder.ActiveCaptures() == 0)
+}
+
+fn refused(recorder ScreenRecorder, sourceType u32, sourceId String) bool {
+    match recorder.StartCapture(sourceType, sourceId, true, ":1.5") {
+        Ok(started): {
+            discard started
+            false
+        }
+        Err(failure): {
+            discard failure
+            true
+        }
+    }
+}
+
+test "an unknown source is an error" {
+    const recorder = NewScreenRecorder(pretendedManager(newLog(57)), .None)
+    expect(refused(recorder, portal.ScreencastSourceMonitor(), "HDMI-9"))
+    expect(recorder.ActiveCaptures() == 0)
+}
+
+test "a capture without frames ends" {
+    const log = newLog(noNode())
+    const recorder = NewScreenRecorder(pretendedManager(log), .None)
+    expect(refused(recorder, portal.ScreencastSourceWindow(), "window-1"))
+    expect(stoppedIn(log, 1))
+    expect(recorder.ActiveCaptures() == 0)
+}
+
+test "the captures of a program end with it" {
+    const log = newLog(57)
+    const recorder = NewScreenRecorder(pretendedManager(log), .None)
+    discard recorder.StartCapture(portal.ScreencastSourceMonitor(), "WL-1", true, ":1.5")
+    discard recorder.StartCapture(portal.ScreencastSourceWindow(), "window-1", true, ":1.6")
+    recorder.ReleaseOwner(":1.5")
+    expect(stoppedIn(log, 1))
+    expect(!stoppedIn(log, 2))
+    expect(recorder.ActiveCaptures() == 1)
+}
+
+test "the windows are listed for the recorder" {
+    const recorder = NewScreenRecorder(pretendedManager(newLog(57)), .None)
+    const listed = recorder.ListWindows(":1.5") else { panic("no list") }
+    const sources = portal.DecodeScreenCastSources(listed)
+    expect(sources.Len() == 1)
+    sources.Visit(0, fn(source portal.ScreenCastSource) void {
+        expect(source.SourceId == "window-1" && source.Label == "Editor" && source.AppId == "test.app")
+    })
+}

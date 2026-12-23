@@ -1,0 +1,4 @@
+option('foundation_binaries', type: 'string', value: '',
+  description: 'Install the Foundation builds of the programs found in this directory')
+option('legacy_vala', type: 'boolean', value: false,
+  description: 'Build the legacy Vala implementation for comparison')

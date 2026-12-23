@@ -8,14 +8,11 @@ A backend implementation for xdg-desktop-portal for the [Singularity Desktop Env
 
 ## Requirements
 
-- [Meson](https://mesonbuild.com/) ≥ 1.0
-- [Vala](https://vala.dev/) compiler
-- GTK4
-- gtk4-layer-shell
-- libgee-0.8
-- json-glib-1.0
+- [Meson](https://mesonbuild.com/) >= 0.59
+- The Foundation compiler (`foundationc`)
+- [libsinty](https://github.com/singularityos-lab/libsinty) and [sit](https://github.com/singularityos-lab/sit), next to this repository in `libsinty-own`
 - libpipewire-0.3
-- [libsingularity](https://github.com/singularityos-lab/libsingularity)
+- wayland-client
 
 ## Build & Install
 
@@ -25,12 +22,15 @@ meson compile -C build
 meson install -C build
 ```
 
+`-Dfoundation_binaries=DIR` installs the three programs that were built before.
+`-Dlegacy_vala=true` builds the former Vala implementation in `legacy/`.
+
 ## Permission prompts
 
 Access, Background, GlobalShortcuts, RemoteDesktop and Usb ask the user through
 `singularity-portal-consent`, a separate process installed next to the
 daemon. It reads one JSON request on stdin, shows a full screen layer-shell
-dialog and prints one JSON answer on stdout, so GTK never starts inside the
+dialog and prints one JSON answer on stdout, so no window opens inside the
 portal daemon. The request is cancelled when the app closes the portal
 request.
 
@@ -57,7 +57,7 @@ request.
 - Location has no backend interface: the frontend talks to GeoClue directly
   and uses this backend for the consent dialog and the Lockdown switch.
 - Settings, Privacy in the shell reads the same permission store the
-  frontend writes; see `docs/privacy.md` in libsingularity.
+  frontend writes.
 - RemoteDesktop needs the compositor to offer
   `zwlr_virtual_pointer_manager_v1` and `zwp_virtual_keyboard_manager_v1`;
   without them `Start` fails. Keysyms are typed with the keymap of the
@@ -65,8 +65,7 @@ request.
   Streams selected with `SelectSources` get the output's logical `position`
   and `size`, and `NotifyPointerMotionAbsolute` maps stream coordinates onto
   that output, also on scaled screens. The Wayland helpers are shared with
-  singularity-sharing through the sharing host library of libsingularity
-  (`docs/sharing-host.md`).
+  singularity-sharing through the `sharinghost` member of libsinty.
 - Active RemoteDesktop sessions are listed on
   `/dev/sinty/portal/RemoteSessions` (`dev.sinty.portal.RemoteSessions`:
   `ListSessions`, `StopSession`, `StopAll`, signal `Changed`); the shell uses

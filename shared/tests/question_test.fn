@@ -1,0 +1,65 @@
+package singularity.portal
+
+import sinty.collections as col
+
+test "a consent question comes back as it was written" {
+    var request = NewConsentRequest()
+    request.Kind = "usb"
+    request.AppId = "org.example.Flasher"
+    request.Title = "Allow Flasher to Use USB Devices?"
+    request.AddItem(NewConsentItem("dev1", "Acme Stick", "Read only"))
+    var board = NewConsentItem("dev2", "Acme Board", "Read and write")
+    board.Selected = false
+    request.AddItem($board)
+    const decoded = DecodeConsentRequest(EncodeConsentRequest(request)) else { panic("the question is lost") }
+    expect(decoded.Kind == "usb")
+    expect(decoded.AppId == "org.example.Flasher")
+    expect(decoded.Title == request.Title)
+    expect(decoded.Items.Len() == 2)
+    decoded.Items.Visit(0, fn(item ConsentItem) void { expect(item.Id == "dev1" && item.Selected) })
+    decoded.Items.Visit(1, fn(item ConsentItem) void { expect(item.Detail == "Read and write" && !item.Selected) })
+    expect(DecodeConsentRequest("{}").IsNone())
+    expect(DecodeConsentRequest("garbage").IsNone())
+}
+
+test "a consent answer comes back as it was given" {
+    var result = NewConsentResult(0, "allow")
+    result.Select("a")
+    result.Select("b")
+    const decoded = DecodeConsentResult(EncodeConsentResult(result)) else { panic("the answer is lost") }
+    expect(decoded.Granted() && decoded.Choice == "allow")
+    expect(decoded.HasSelected("a") && decoded.HasSelected("b") && !decoded.HasSelected("c"))
+    expect(DecodeConsentResult("{\"response\": 7}").IsNone())
+    expect(DecodeConsentResult("{\"response\": \"0\"}").IsNone())
+    expect(DecodeConsentResult("[]").IsNone())
+    expect(LastConsentLine("debug noise\n{\"response\": 0}\n") == "{\"response\": 0}")
+    expect(LastConsentLine("no json") == "")
+}
+
+test "sources keep their text" {
+    var sources = col.NewVec<ScreenCastSource>()
+    sources.Push(NewScreenCastSource(1, "monitor-\"one\"", "Main\nDisplay λ", ""))
+    sources.Push(NewScreenCastSource(2, "window/二", "Editor \"draft\"", "org.example.编辑器"))
+    const decoded = DecodeScreenCastSources(EncodeScreenCastSources(sources))
+    expect(decoded.Len() == 2)
+    decoded.Visit(0, fn(source ScreenCastSource) void {
+        expect(source.SourceType == 1 && source.SourceId == "monitor-\"one\"" && source.Label == "Main\nDisplay λ")
+    })
+    decoded.Visit(1, fn(source ScreenCastSource) void {
+        expect(source.SourceType == 2 && source.SourceId == "window/二")
+        expect(source.Label == "Editor \"draft\"" && source.AppId == "org.example.编辑器")
+    })
+}
+
+test "a selection keeps its type" {
+    const encoded = EncodeScreenCastSelection(NewScreenCastSelection(2, "window/二"))
+    const decoded = DecodeScreenCastSelection(encoded) else { panic("the selection is lost") }
+    expect(decoded.SourceType == 2 && decoded.SourceId == "window/二")
+    expect(DecodeScreenCastSelection("{\"version\":9}").IsNone())
+}
+
+test "members of the wrong type are refused" {
+    expect(DecodeScreenCastSources("{\"version\":1,\"sources\":\"not-an-array\"}").Len() == 0)
+    expect(DecodeScreenCastSources("{\"version\":1,\"sources\":[7]}").Len() == 0)
+    expect(DecodeScreenCastSelection("{\"version\":1,\"type\":\"window\",\"id\":7}").IsNone())
+}

@@ -1,0 +1,74 @@
+package main
+
+extern c fn formatPixelBytes(format u32, &count u32) bool as screencast_format_get_bytes_per_pixel
+extern c fn formatLayout(
+    format u32, width u32, height u32, &captureStride u32, &captureSize u64, &pipewireStride u32, &pipewireSize u64
+) bool as screencast_format_calculate_layout
+extern c fn formatConvert(
+    format u32, source *const u8, sourceStride u32, destination *u8, destinationStride u32, width u32, height u32
+) bool as screencast_format_convert_to_bgrx
+
+struct pixelCase {
+    format u32
+    count u32
+    input [4]u8
+}
+
+/// The formats of wl_shm that hold the same colour: blue 33, green 22, red 11.
+fn pixelCases() [6]pixelCase {
+    [
+        pixelCase { format = 0 count = 4 input = [51, 34, 17, 127] },
+        pixelCase { format = 1 count = 4 input = [51, 34, 17, 0] },
+        pixelCase { format = 875708993 count = 4 input = [17, 34, 51, 127] },
+        pixelCase { format = 875709016 count = 4 input = [17, 34, 51, 0] },
+        pixelCase { format = 875710290 count = 3 input = [51, 34, 17, 0] },
+        pixelCase { format = 875710274 count = 3 input = [17, 34, 51, 0] }
+    ]
+}
+
+test "every format has its layout and becomes opaque BGRx" {
+    for known in pixelCases() {
+        var count u32 = 0
+        var captureStride u32 = 0
+        var captureSize u64 = 0
+        var pipewireStride u32 = 0
+        var pipewireSize u64 = 0
+        var input = known.input
+        var output [4]u8 = [0, 0, 0, 0]
+        // SAFETY: the arrays hold one pixel of the format and outlive the calls.
+        unsafe {
+            expect(formatPixelBytes(known.format, &count))
+            expect(formatLayout(known.format, 1, 1, &captureStride, &captureSize, &pipewireStride, &pipewireSize))
+            expect(formatConvert(known.format, &input[0], captureStride, &output[0], pipewireStride, 1, 1))
+        }
+        expect(count == known.count)
+        expect(captureStride == known.count && captureSize == u64.From(known.count))
+        expect(pipewireStride == 4 && pipewireSize == 4)
+        expect(output[0] == 51 && output[1] == 34 && output[2] == 17 && output[3] == 255)
+    }
+}
+
+test "the padding of the rows is left alone" {
+    var input [10]u8 = [17, 34, 51, 170, 187, 68, 85, 102, 204, 221]
+    var output [12]u8 = [238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238]
+    // SAFETY: two rows of five and six bytes fit the arrays.
+    unsafe { expect(formatConvert(875710274, &input[0], 5, &output[0], 6, 1, 2)) }
+    const wanted [12]u8 = [51, 34, 17, 255, 238, 238, 102, 85, 68, 255, 238, 238]
+    var index u64 = 0
+    while index < 12 {
+        expect(output[index] == wanted[index])
+        index += 1
+    }
+}
+
+test "unknown formats and sizes that overflow are refused" {
+    var captureStride u32 = 0
+    var captureSize u64 = 0
+    var pipewireStride u32 = 0
+    var pipewireSize u64 = 0
+    // SAFETY: the results are written to locals that outlive the calls.
+    unsafe {
+        expect(!formatLayout(3735928559, 1920, 1080, &captureStride, &captureSize, &pipewireStride, &pipewireSize))
+        expect(!formatLayout(1, 4294967295, 4294967295, &captureStride, &captureSize, &pipewireStride, &pipewireSize))
+    }
+}
