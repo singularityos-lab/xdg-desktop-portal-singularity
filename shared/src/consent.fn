@@ -1,0 +1,270 @@
+package singularity.portal
+
+import sinty
+import sinty.collections as col
+import sinty.fibers
+import sinty.jsondoc
+import sit
+import sit.gio
+import std.bytes
+import std.collections
+import std.fs
+import std.shared
+import std.text
+import texts
+
+/// Something the user can select or choose in a permission dialog.
+struct ConsentItem {
+    Id String
+    Label String
+    Detail String
+    Selected bool
+
+    fn Copy(self) ConsentItem {
+        ConsentItem { Id = text.Copy(self.Id) Label = text.Copy(self.Label) Detail = text.Copy(self.Detail) Selected = self.Selected }
+    }
+}
+
+/// Makes an item that is selected at first.
+fn NewConsentItem(id String, label String, detail String) ConsentItem {
+    ConsentItem { Id = text.Copy(id) Label = text.Copy(label) Detail = text.Copy(detail) Selected = true }
+}
+
+/// The question a permission dialog asks.
+struct ConsentRequest {
+    Kind String
+    AppId String
+    AppName String
+    Icon String
+    Title String
+    Subtitle String
+    Body String
+    GrantLabel String
+    DenyLabel String
+    ChoiceTitle String
+    Choice String
+    Items col.Vec<ConsentItem>
+    Choices col.Vec<ConsentItem>
+
+    fn AddItem(&self, $item ConsentItem) void { self.Items.Push($item) }
+
+    fn AddChoice(&self, $choice ConsentItem) void { self.Choices.Push($choice) }
+}
+
+fn NewConsentRequest() ConsentRequest {
+    ConsentRequest {
+        Kind = "access" AppId = "" AppName = "" Icon = "" Title = "" Subtitle = "" Body = "" GrantLabel = "" DenyLabel = ""
+        ChoiceTitle = "" Choice = "" Items = col.NewVec<ConsentItem>() Choices = col.NewVec<ConsentItem>()
+    }
+}
+
+/// What the user answered: 0 grants, 1 refuses, 2 is a dialog that ended without an answer.
+struct ConsentResult {
+    Response u32
+    Choice String
+    Selected texts.List
+
+    fn Granted(self) bool { self.Response == 0 }
+
+    fn Select(&self, id String) void { self.Selected.Append(text.Copy(id)) }
+
+    fn HasSelected(self, id String) bool { self.Selected.Contains(id) }
+}
+
+fn NewConsentResult(response u32, choice String) ConsentResult {
+    ConsentResult { Response = response Choice = text.Copy(choice) Selected = texts.NewList() }
+}
+
+fn addItem(array jsondoc.Array, item ConsentItem, selectable bool) void {
+    const object = jsondoc.NewObject()
+    object.SetStringMember("id", item.Id)
+    object.SetStringMember("label", item.Label)
+    object.SetStringMember("detail", item.Detail)
+    if selectable { object.SetBooleanMember("selected", item.Selected) }
+    array.AddObjectElement(object)
+}
+
+/// Writes the question for the permission dialog.
+fn EncodeConsentRequest(request ConsentRequest) String {
+    const object = jsondoc.NewObject()
+    object.SetIntMember("version", 1)
+    object.SetStringMember("kind", request.Kind)
+    object.SetStringMember("app_id", request.AppId)
+    object.SetStringMember("app_name", request.AppName)
+    object.SetStringMember("icon", request.Icon)
+    object.SetStringMember("title", request.Title)
+    object.SetStringMember("subtitle", request.Subtitle)
+    object.SetStringMember("body", request.Body)
+    object.SetStringMember("grant_label", request.GrantLabel)
+    object.SetStringMember("deny_label", request.DenyLabel)
+    const items = jsondoc.NewArray()
+    request.Items.Each(fn(index i32, item ConsentItem) void capture(items) {
+        discard index
+        addItem(items, item, true)
+    })
+    object.SetArrayMember("items", items)
+    if request.Choices.Len() > 0 {
+        object.SetStringMember("choice_title", request.ChoiceTitle)
+        object.SetStringMember("choice", request.Choice)
+        const choices = jsondoc.NewArray()
+        request.Choices.Each(fn(index i32, item ConsentItem) void capture(choices) {
+            discard index
+            addItem(choices, item, false)
+        })
+        object.SetArrayMember("choices", choices)
+    }
+    jsondoc.ToString(jsondoc.ObjectNode(object), false)
+}
+
+fn itemsOf(object jsondoc.Object, name String, selectable bool) col.Vec<ConsentItem> {
+    var found = col.NewVec<ConsentItem>()
+    const node = object.GetMember(name)
+    if !isArray(node) return found
+    const array = node.GetArray()
+    var index u32 = 0
+    while index < array.GetLength() {
+        const element = array.GetElement(index)
+        index += 1
+        if !isObject(element) continue
+        const item = element.GetObject()
+        const id = textMember(item, "id")
+        if !selectable && id == "" continue
+        found.Push(ConsentItem {
+            Id = id Label = textMember(item, "label") Detail = textMember(item, "detail")
+            Selected = !selectable || !item.HasMember("selected") || item.GetBooleanMember("selected")
+        })
+    }
+    found
+}
+
+/// Reads a question; nothing when it is not one.
+fn DecodeConsentRequest(data String) Option<ConsentRequest> {
+    const object = parseObject(data) else { return .None }
+    const kind = textMember(object, "kind")
+    if kind == "" return .None
+    .Some(ConsentRequest {
+        Kind = kind AppId = textMember(object, "app_id") AppName = textMember(object, "app_name") Icon = textMember(object, "icon")
+        Title = textMember(object, "title") Subtitle = textMember(object, "subtitle") Body = textMember(object, "body")
+        GrantLabel = textMember(object, "grant_label") DenyLabel = textMember(object, "deny_label")
+        ChoiceTitle = textMember(object, "choice_title") Choice = textMember(object, "choice")
+        Items = itemsOf(object, "items", true) Choices = itemsOf(object, "choices", false)
+    })
+}
+
+/// Writes the answer of the permission dialog.
+fn EncodeConsentResult(result ConsentResult) String {
+    const object = jsondoc.NewObject()
+    object.SetIntMember("response", i64.From(result.Response))
+    object.SetStringMember("choice", result.Choice)
+    const selected = jsondoc.NewArray()
+    var index = 0
+    while index < result.Selected.Len() {
+        selected.AddStringElement(result.Selected.At(index))
+        index += 1
+    }
+    object.SetArrayMember("selected", selected)
+    jsondoc.ToString(jsondoc.ObjectNode(object), false)
+}
+
+/// Reads an answer; nothing when it is not one.
+fn DecodeConsentResult(data String) Option<ConsentResult> {
+    const object = parseObject(data) else { return .None }
+    if !wholeNumber(object, "response") return .None
+    const given = object.GetIntMember("response")
+    if given < 0 || given > 2 return .None
+    const response = u32.From(given) else { return .None }
+    var result = NewConsentResult(response, textMember(object, "choice"))
+    const node = object.GetMember("selected")
+    if !isArray(node) return .Some(result)
+    const array = node.GetArray()
+    var index u32 = 0
+    while index < array.GetLength() {
+        const element = array.GetElement(index)
+        index += 1
+        if plainText(element) { result.Select(element.Text()) }
+    }
+    .Some(result)
+}
+
+/// Asks the user a question and waits for the answer, on work that can pause.
+struct ConsentRunner {
+    ask shared.Shared<fn(ConsentRequest, Cancel) ConsentResult>
+
+    fn Clone(self) ConsentRunner { ConsentRunner { ask = self.ask.Clone() } }
+
+    fn Ask(self, request ConsentRequest, cancel Cancel) ConsentResult {
+        var given = NewConsentResult(2, "")
+        const held = self.ask.Clone()
+        held.With(fn(ask fn(ConsentRequest, Cancel) ConsentResult) void capture(request, cancel, &given) { given = ask(request, cancel) })
+        given
+    }
+}
+
+/// Makes a runner from a function that answers.
+fn NewConsentRunner($ask fn(ConsentRequest, Cancel) ConsentResult) ConsentRunner {
+    ConsentRunner { ask = shared.New<fn(ConsentRequest, Cancel) ConsentResult>($ask) }
+}
+
+/// Makes the runner that shows the dialog in a process of its own, so the daemon never needs a display.
+fn NewSubprocessConsentRunner() ConsentRunner { NewConsentRunner(askInProcess) }
+
+fn consentBinary() String { "singularity-portal-consent" }
+
+fn askInProcess(request ConsentRequest, cancel Cancel) ConsentResult {
+    var argv = collections.NewList<String>()
+    argv.PushFront(ResolveConsentBinary())
+    const process = sinty.LaunchCommand($argv, .Control) else problem {
+        sit.Warning("", "ConsentRunner: failed to run " + consentBinary() + ": " + problem)
+        return NewConsentResult(2, "")
+    }
+    const stopping = process.Clone()
+    const watch = cancel.OnCancelled(fn() void capture($stopping) { stopping.ForceExit() })
+    const question = EncodeConsentRequest(request)
+    const output = fibers.Await<Option<String>>(fn(answer fibers.Answer<Option<String>>) void capture(process, question) {
+        const give = answer.Clone()
+        process.Collect(.Some(bytes.FromText(question)), 1048576, fn(worked bool, written String) void capture($give) {
+            give.Give(if worked { .Some(text.Copy(written)) } else { .None })
+        })
+    })
+    cancel.Disconnect(watch)
+    if cancel.IsCancelled() return NewConsentResult(2, "")
+    const written = output else { return NewConsentResult(2, "") }
+    if texts.TrimSpace(written) == "" return NewConsentResult(2, "")
+    const result = DecodeConsentResult(LastConsentLine(written)) else {
+        sit.Warning("", "ConsentRunner: malformed consent output")
+        return NewConsentResult(2, "")
+    }
+    result
+}
+
+/// Returns the last line of the output of the dialog that can be an answer.
+fn LastConsentLine(output String) String {
+    const lines = texts.Split(texts.TrimSpace(output), 10)
+    var index = lines.Len() - 1
+    while index >= 0 {
+        const line = texts.TrimSpace(lines.At(index))
+        if text.StartsWith(line, "{") return line
+        index -= 1
+    }
+    ""
+}
+
+/// Returns the dialog installed beside this program, or its name when there is none.
+fn ResolveConsentBinary() String {
+    const candidate = SiblingProgram(consentBinary())
+    if candidate != "" { candidate } else { consentBinary() }
+}
+
+/// Returns a program installed beside this one, or nothing.
+fn SiblingProgram(name String) String {
+    const executable = fs.ReadLink("/proc/self/exe") else { return "" }
+    const candidate = sinty.ParentDirectory(executable) + "/" + name
+    if gio.FileTest(candidate, gio.FileTestIsExecutable()) { candidate } else { "" }
+}
+
+/// Returns the name an application shows, or its id when it is not installed.
+fn PortalAppName(appId String) String {
+    if appId == "" return ""
+    const app = sinty.DesktopAppForId(appId + ".desktop") else { return text.Copy(appId) }
+    app.Name
+}

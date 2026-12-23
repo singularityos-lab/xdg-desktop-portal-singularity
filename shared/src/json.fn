@@ -1,0 +1,44 @@
+package singularity.portal
+
+import sinty.jsondoc
+
+fn wholeNumber(object jsondoc.Object, name String) bool {
+    match object.GetMember(name).GetValueKind() {
+        Int: true
+        _: false
+    }
+}
+
+fn plainText(node jsondoc.Node) bool {
+    match node.GetValueKind() {
+        Text: true
+        _: false
+    }
+}
+
+fn isObject(node jsondoc.Node) bool {
+    match node.GetNodeType() {
+        Object: true
+        _: false
+    }
+}
+
+fn isArray(node jsondoc.Node) bool {
+    match node.GetNodeType() {
+        Array: true
+        _: false
+    }
+}
+
+/// Reads a text member; a missing one or one of another kind is empty.
+fn textMember(object jsondoc.Object, name String) String {
+    const node = object.GetMember(name)
+    if plainText(node) { node.Text() } else { "" }
+}
+
+/// Reads a document whose root is an object.
+fn parseObject(data String) Option<jsondoc.Object> {
+    const root = jsondoc.Parse(data) else { return .None }
+    if !isObject(root) return .None
+    .Some(root.GetObject())
+}

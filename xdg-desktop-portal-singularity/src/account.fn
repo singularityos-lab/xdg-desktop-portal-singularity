@@ -1,0 +1,64 @@
+package main
+
+import sinty
+import sit.gio
+import std.text
+
+fn accountInterface() String { "org.freedesktop.impl.portal.Account" }
+
+fn accountXml() String {
+    interfaceXml(
+        accountInterface(),
+        methodXml(
+            "GetUserInformation",
+            inArgument("o", "handle") + inArgument("s", "app_id") + inArgument("s", "parent_window") + inArgument("a{sv}", "options") +
+                responseArguments()
+        )
+    )
+}
+
+/// Returns the picture of a user in the accounts service, or an error when it does not answer.
+fn accountPicture(bus sinty.Bus, username String) Result<String, String> {
+    const found = bus.CallSync(
+        "org.freedesktop.Accounts", "/org/freedesktop/Accounts", "org.freedesktop.Accounts", "FindUserByName",
+        sinty.VariantTuple1(sinty.VariantText(username)), -1
+    ) else problem { return .Err(problem) }
+    const icon = bus.CallSync(
+        "org.freedesktop.Accounts", found.At(0).Text(), "org.freedesktop.DBus.Properties", "Get",
+        sinty.VariantTuple2(sinty.VariantText("org.freedesktop.Accounts.User"), sinty.VariantText("IconFile")), -1
+    ) else problem { return .Err(problem) }
+    .Ok(icon.At(0).Unboxed().Text())
+}
+
+/// Returns the name and the picture of the user, with ~/.face when the accounts service does not answer.
+fn userInformation(bus sinty.Bus) sinty.Variant {
+    const username = gio.GetUserName()
+    const icon = accountPicture(bus, username) else {
+        const face = gio.HomeDirectory() + "/.face"
+        return userResults(username, if gio.FileTest(face, gio.FileTestExists()) { face } else { "" })
+    }
+    userResults(username, icon)
+}
+
+fn userResults(username String, icon String) sinty.Variant {
+    var results = sinty.NewVariantBuilder("a{sv}")
+    results.AddEntry("id", sinty.VariantText(username))
+    results.AddEntry("name", sinty.VariantText(gio.GetRealName()))
+    if icon != "" { results.AddEntry("image", sinty.VariantText(fileUri(icon))) }
+    results.End()
+}
+
+/// Returns the address of a file.
+fn fileUri(path String) String {
+    const uri = gio.FilePathUri(path) else { return text.Copy(path) }
+    uri
+}
+
+/// Answers who the user is.
+fn registerAccountPortal(bus sinty.Bus) void {
+    const held = bus.Share()
+    discard serve(bus, portalPath(), accountXml(), accountInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($held) {
+        discard parameters
+        answeredWith(0, userInformation(held)).Give(call)
+    })
+}

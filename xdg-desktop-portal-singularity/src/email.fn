@@ -1,0 +1,73 @@
+package main
+
+import sinty
+import sinty.collections as col
+import sit.gio
+
+fn emailInterface() String { "org.freedesktop.impl.portal.Email" }
+
+fn emailXml() String {
+    interfaceXml(
+        emailInterface(),
+        methodXml(
+            "ComposeEmail",
+            inArgument("o", "handle") + inArgument("s", "app_id") + inArgument("s", "parent_window") + inArgument("a{sv}", "options") +
+                responseArguments()
+        )
+    )
+}
+
+/// Builds the mailto address with the people, the subject and the body of a message.
+fn MailtoAddress(options sinty.Variant) String {
+    var address = "mailto:"
+    var first = true
+    match options.Lookup("address") {
+        Some(value): {
+            address = address + gio.UriEscapeString(value.Text(), "@.", true)
+            first = false
+        }
+        None: {}
+    }
+    match options.Lookup("addresses") {
+        Some(value): {
+            var index = 0
+            while index < value.Len() {
+                address = address + (if first { "" } else { "," }) + gio.UriEscapeString(value.At(index).Text(), "@.", true)
+                first = false
+                index += 1
+            }
+        }
+        None: {}
+    }
+    var separator = "?"
+    match options.Lookup("subject") {
+        Some(value): {
+            address = address + separator + "subject=" + gio.UriEscapeString(value.Text(), "", true)
+            separator = "&"
+        }
+        None: {}
+    }
+    match options.Lookup("body") {
+        Some(value): { address = address + separator + "body=" + gio.UriEscapeString(value.Text(), "", true) }
+        None: {}
+    }
+    address
+}
+
+/// Opens a new message in the mail application of the user.
+fn composeEmail(options sinty.Variant) u32 {
+    const app = gio.AppInfoGetDefaultForUriScheme("mailto") else { return 2 }
+    var uris = col.NewVec<String>()
+    uris.Push(MailtoAddress(options))
+    app.LaunchUris(uris, gio.NewAppLaunchContext()) else problem {
+        warn("EmailPortal: " + problem.Message)
+        return 2
+    }
+    0
+}
+
+fn registerEmailPortal(bus sinty.Bus) void {
+    discard serve(bus, portalPath(), emailXml(), emailInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void {
+        answered(composeEmail(parameters.At(3))).Give(call)
+    })
+}

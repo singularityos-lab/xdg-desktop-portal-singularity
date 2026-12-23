@@ -1,0 +1,16 @@
+format foundation.package/v1
+name singularity.portal
+version 0.1.0
+language 1
+fcs strict
+target linux
+source src
+test_source tests
+dependency sit 1.0.0 path ../../libsinty-own/sit/foundation/sit
+dependency sit.gio 1.0.0 path ../../libsinty-own/sit/foundation/gio
+dependency sinty 0.1.62 path ../../libsinty-own/repo/sinty
+dependency sinty.jsondoc 0.1.0 path ../../libsinty-own/repo/jsondoc
+dependency sinty.cells 0.1.0 path ../../libsinty-own/repo/cells
+dependency sinty.fibers 0.1.0 path ../../libsinty-own/repo/fibers
+dependency sinty.collections ^0.1.1 registry foundation
+dependency texts ^0.1.15 registry foundation

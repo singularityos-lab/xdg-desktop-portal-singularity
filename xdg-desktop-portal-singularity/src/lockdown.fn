@@ -1,0 +1,90 @@
+package main
+
+import sinty
+import sit.gio
+
+fn lockdownInterface() String { "org.freedesktop.impl.portal.Lockdown" }
+
+fn locationKey() String { "privacy-location-enabled" }
+
+fn cameraKey() String { "privacy-camera-enabled" }
+
+fn microphoneKey() String { "privacy-microphone-enabled" }
+
+fn lockdownXml() String {
+    var members = ""
+    const names = [
+        "disable-printing", "disable-save-to-disk", "disable-application-handlers", "disable-location", "disable-camera", "disable-microphone",
+        "disable-sound-output"
+    ]
+    for name in names { members = members + "<property name='" + name + "' type='b' access='read'/>" }
+    interfaceXml(lockdownInterface(), members)
+}
+
+/// Tells whether a privacy switch lets applications in; without the switches everything is allowed.
+fn privacyAllows(settings Option<gio.Settings>, key String) bool {
+    match settings {
+        Some(held): held.GetBoolean(key)
+        None: true
+    }
+}
+
+fn shareSettings(settings Option<gio.Settings>) Option<gio.Settings> {
+    match settings {
+        Some(held): .Some(held.Share())
+        None: .None
+    }
+}
+
+fn lockdownValues(settings Option<gio.Settings>) sinty.Variant {
+    var values = sinty.NewVariantBuilder("a{sv}")
+    values.AddEntry("disable-printing", sinty.VariantBool(false))
+    values.AddEntry("disable-save-to-disk", sinty.VariantBool(false))
+    values.AddEntry("disable-application-handlers", sinty.VariantBool(false))
+    values.AddEntry("disable-location", sinty.VariantBool(!privacyAllows(settings, locationKey())))
+    values.AddEntry("disable-camera", sinty.VariantBool(!privacyAllows(settings, cameraKey())))
+    values.AddEntry("disable-microphone", sinty.VariantBool(!privacyAllows(settings, microphoneKey())))
+    values.AddEntry("disable-sound-output", sinty.VariantBool(false))
+    values.End()
+}
+
+/// Returns the desktop settings when they hold a key.
+fn desktopSettingsWith(key String) Option<gio.Settings> {
+    if !gio.SchemaInstalled("dev.sinty.desktop") || !gio.SchemaHasKey("dev.sinty.desktop", key) return .None
+    .Some(gio.NewSettings("dev.sinty.desktop"))
+}
+
+fn announceLockdown(bus sinty.Bus, settings gio.Settings, key String) void {
+    var property = ""
+    if key == locationKey() { property = "disable-location" }
+    if key == cameraKey() { property = "disable-camera" }
+    if key == microphoneKey() { property = "disable-microphone" }
+    if property == "" return
+    var none = sinty.NewVariantBuilder("as")
+    bus.Emit(
+        portalPath(), "org.freedesktop.DBus.Properties", "PropertiesChanged",
+        sinty.VariantTuple3(
+            sinty.VariantText(lockdownInterface()), oneResult(property, sinty.VariantBool(!settings.GetBoolean(key))), none.End()
+        )
+    )
+}
+
+/// Follows the privacy switches of the desktop.
+fn registerLockdownPortal(bus sinty.Bus) void {
+    const settings = desktopSettingsWith(locationKey())
+    match settings {
+        Some(held): {
+            const connection = bus.Share()
+            const watched = held.Share()
+            discard held.OnChanged("", fn(key String) void capture($connection, $watched) { announceLockdown(connection, watched, key) })
+            discard held.GetBoolean(locationKey())
+            discard held.GetBoolean(cameraKey())
+            discard held.GetBoolean(microphoneKey())
+        }
+        None: {}
+    }
+    const kept = shareSettings(settings)
+    discard serve(bus, portalPath(), lockdownXml(), lockdownInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($kept) {
+        if !answerProperties(call, parameters, lockdownValues(kept)) { call.FailUnknownMethod() }
+    })
+}

@@ -1,0 +1,43 @@
+package main
+
+import sinty
+import sit.gio
+
+fn wallpaperInterface() String { "org.freedesktop.impl.portal.Wallpaper" }
+
+fn wallpaperXml() String {
+    interfaceXml(
+        wallpaperInterface(),
+        methodXml(
+            "SetWallpaperUri",
+            inArgument("o", "handle") + inArgument("s", "app_id") + inArgument("s", "parent_window") + inArgument("s", "uri") +
+                inArgument("a{sv}", "options") + outArgument("u", "response")
+        )
+    )
+}
+
+/// Sets the picture of the desktop, also in the settings of GNOME when they are installed.
+fn setWallpaper(uri String, options sinty.Variant) u32 {
+    note("WallpaperPortal: uri=" + uri + " set-on=" + options.LookupText("set-on", "both"))
+    var any = false
+    if gio.SchemaInstalled("dev.sinty.desktop") {
+        const background = gio.NewSettings("dev.sinty.desktop")
+        discard background.SetString("background-picture-uri", uri)
+        background.Apply()
+        any = true
+    }
+    if gio.SchemaInstalled("org.gnome.desktop.background") {
+        const background = gio.NewSettings("org.gnome.desktop.background")
+        discard background.SetString("picture-uri", uri)
+        discard background.SetString("picture-uri-dark", uri)
+        background.Apply()
+        any = true
+    }
+    if any { 0 } else { 2 }
+}
+
+fn registerWallpaperPortal(bus sinty.Bus) void {
+    discard serve(bus, portalPath(), wallpaperXml(), wallpaperInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void {
+        call.Return(sinty.VariantTuple1(sinty.VariantUint32(setWallpaper(parameters.At(3).Text(), parameters.At(4)))))
+    })
+}

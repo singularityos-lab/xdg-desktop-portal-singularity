@@ -1,0 +1,48 @@
+package main
+
+import sinty
+
+fn notificationInterface() String { "org.freedesktop.impl.portal.Notification" }
+
+fn notificationXml() String {
+    interfaceXml(
+        notificationInterface(),
+        methodXml("AddNotification", inArgument("s", "app_id") + inArgument("s", "id") + inArgument("a{sv}", "notification")) +
+            methodXml("RemoveNotification", inArgument("s", "app_id") + inArgument("s", "id"))
+    )
+}
+
+/// Hands a notification to the notification service of the desktop.
+fn forwardNotification(bus sinty.Bus, appId String, notification sinty.Variant) void {
+    var hints = sinty.NewVariantBuilder("a{sv}")
+    if appId != "" { hints.AddEntry("desktop-entry", sinty.VariantText(appId)) }
+    const priority = textOption(notification, "priority")
+    if priority == "urgent" { hints.AddEntry("urgency", sinty.VariantByte(2)) }
+    if priority == "low" { hints.AddEntry("urgency", sinty.VariantByte(0)) }
+    var actions = sinty.NewVariantBuilder("as")
+    var message = sinty.NewVariantBuilder("r")
+    message.Add(sinty.VariantText(appId))
+    message.Add(sinty.VariantUint32(0))
+    message.Add(sinty.VariantText(notification.LookupText("icon", "dialog-information")))
+    message.Add(sinty.VariantText(notification.LookupText("title", "")))
+    message.Add(sinty.VariantText(notification.LookupText("body", "")))
+    message.Add(actions.End())
+    message.Add(hints.End())
+    message.Add(sinty.VariantInt32(-1))
+    const told = bus.CallSync(
+        "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", message.End(), -1
+    ) else problem {
+        warn("NotificationPortal: failed to forward: " + problem)
+        return
+    }
+    discard told
+}
+
+/// Notifications cannot be removed: the service of the desktop knows them by number, not by application and id.
+fn registerNotificationPortal(bus sinty.Bus) void {
+    const held = bus.Share()
+    discard serve(bus, portalPath(), notificationXml(), notificationInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($held) {
+        if call.Method == "AddNotification" { forwardNotification(held, parameters.At(0).Text(), parameters.At(2)) }
+        call.ReturnEmpty()
+    })
+}

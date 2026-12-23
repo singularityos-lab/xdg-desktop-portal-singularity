@@ -1,0 +1,85 @@
+package main
+
+import singularity.portal
+import sinty
+import sinty.services
+import std.text
+
+fn accessInterface() String { "org.freedesktop.impl.portal.Access" }
+
+fn accessXml() String {
+    interfaceXml(
+        accessInterface(),
+        methodXml(
+            "AccessDialog",
+            inArgument("o", "handle") + inArgument("s", "app_id") + inArgument("s", "parent_window") + inArgument("s", "title") +
+                inArgument("s", "subtitle") + inArgument("s", "body") + inArgument("a{sv}", "options") + responseArguments()
+        )
+    )
+}
+
+/// Asks the user whether an application may use a device or a place, and for how long.
+struct AccessPortal {
+    bus Option<sinty.Bus>
+    runner portal.ConsentRunner
+
+    fn Clone(self) AccessPortal { AccessPortal { bus = shareBus(self.bus) runner = self.runner.Clone() } }
+
+    /// Asks and remembers how long the permission lasts; returns the response of the portal.
+    fn AccessDialog(self, handle String, appId String, title String, subtitle String, body String, options sinty.Variant) u32 {
+        var request = portal.NewConsentRequest()
+        request.Kind = "access"
+        request.AppId = text.Copy(appId)
+        request.AppName = portal.PortalAppName(appId)
+        request.Title = text.Copy(title)
+        request.Subtitle = text.Copy(subtitle)
+        request.Body = text.Copy(body)
+        request.Icon = options.LookupText("icon", "dialog-question-symbolic")
+        request.GrantLabel = textOption(options, "grant_label")
+        request.DenyLabel = textOption(options, "deny_label")
+
+        const category = if appId != "" { CategoryForIcon(request.Icon) } else { "" }
+        if category != "" {
+            request.ChoiceTitle = tr("How Long")
+            request.Choice = services.LeaseKindToId(.WhileOpen)
+            const kinds = [services.LeaseKind.Once, services.LeaseKind.Hour, services.LeaseKind.WhileOpen, services.LeaseKind.Always]
+            for kind in kinds { request.AddChoice(portal.NewConsentItem(services.LeaseKindToId(kind), services.LeaseKindLabel(kind), "")) }
+        }
+
+        const asked = NewPortalRequest(shareBus(self.bus), handle)
+        const result = self.runner.Ask(request, asked.Cancel)
+        asked.Unexport()
+        if category != "" && result.Granted() {
+            services.PrivacyLeasesGrant(appId, category, services.LeaseKindFromId(result.Choice))
+        }
+        result.Response
+    }
+
+    fn Register(self, bus sinty.Bus) void {
+        const owner = self.Clone()
+        discard serve(bus, portalPath(), accessXml(), accessInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) {
+            const response = owner.AccessDialog(
+                parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(3).Text(), parameters.At(4).Text(), parameters.At(5).Text(),
+                parameters.At(6)
+            )
+            answered(response).Give(call)
+        })
+    }
+}
+
+fn shareBus(bus Option<sinty.Bus>) Option<sinty.Bus> {
+    match bus {
+        Some(held): .Some(held.Share())
+        None: .None
+    }
+}
+
+fn NewAccessPortal($bus Option<sinty.Bus>, $runner portal.ConsentRunner) AccessPortal { AccessPortal { bus = bus runner = runner } }
+
+/// Returns the privacy category a permission icon stands for, or nothing.
+fn CategoryForIcon(icon String) String {
+    if icon == "camera-web-symbolic" || icon == "camera-photo-symbolic" return "camera"
+    if icon == "audio-input-microphone-symbolic" return "microphone"
+    if icon == "find-location-symbolic" || icon == "location-services-active-symbolic" return "location"
+    ""
+}

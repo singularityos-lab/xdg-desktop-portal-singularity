@@ -1,0 +1,134 @@
+package main
+
+import singularity.portal
+import sinty
+import sinty.cells
+import sinty.collections as col
+import std.text
+
+/// The requests and sessions that applications can close, by their path.
+@threadlocal
+var handles col.Map<own sinty.Export> = col.NewMap<own sinty.Export>()
+
+fn keepHandle(path String, $exported own sinty.Export) void {
+    var pending Option<own sinty.Export> = .Some($exported)
+    handles.Edit(fn(&all col.Map<own sinty.Export>) void capture(path, &pending) {
+        const object = replace pending with .None else { return }
+        all.Set(path, $object)
+    })
+}
+
+fn dropHandle(path String) void {
+    const dropped = handles.Edit(fn(&all col.Map<own sinty.Export>) Option<own sinty.Export> capture(path) { all.Remove(path) })
+    discard dropped
+}
+
+fn requestInterface() String { "org.freedesktop.impl.portal.Request" }
+
+fn sessionInterface() String { "org.freedesktop.impl.portal.Session" }
+
+/// A request that the application can close while it is asked.
+struct PortalRequest {
+    Cancel portal.Cancel
+    path String
+    registered cells.Cell<bool>
+
+    fn Clone(self) PortalRequest {
+        PortalRequest { Cancel = self.Cancel.Clone() path = text.Copy(self.path) registered = self.registered.Clone() }
+    }
+
+    /// Takes the request off the bus.
+    fn Unexport(self) void {
+        const was = cells.Change(self.registered, fn(&held bool) bool {
+            const before = held
+            held = false
+            before
+        })
+        if was { dropHandle(self.path) }
+    }
+
+    fn close(self) void {
+        self.Cancel.Cancel()
+        self.Unexport()
+    }
+}
+
+/// Puts a request on the bus; without a bus it only can be cancelled.
+fn NewPortalRequest(bus Option<sinty.Bus>, path String) PortalRequest {
+    const request = PortalRequest { Cancel = portal.NewCancel() path = text.Copy(path) registered = cells.NewCell(false) }
+    const connection = bus else { return request }
+    const closing = request.Clone()
+    const xml = interfaceXml(requestInterface(), methodXml("Close", ""))
+    const exported = connection.Export(path, xml, requestInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($closing) {
+        discard parameters
+        closing.close()
+        call.ReturnEmpty()
+    }) else { return request }
+    keepHandle(path, $exported)
+    request.registered.Edit(fn(&held bool) void { held = true })
+    request
+}
+
+struct sessionState {
+    bus sinty.Bus
+    appId String
+    handle String
+    closed bool
+    registered bool
+    ended cells.Signal0
+}
+
+/// A session of an application, which ends when it closes it or when this side ends it.
+struct PortalSession {
+    state cells.Cell<sessionState>
+
+    fn Clone(self) PortalSession { PortalSession { state = self.state.Clone() } }
+
+    fn AppId(self) String { cells.Read(self.state, fn(state sessionState) String { text.Copy(state.appId) }) }
+
+    fn Handle(self) String { cells.Read(self.state, fn(state sessionState) String { text.Copy(state.handle) }) }
+
+    fn IsClosed(self) bool { cells.Read(self.state, fn(state sessionState) bool { state.closed }) }
+
+    fn signal(self) cells.Signal0 { cells.Read(self.state, fn(state sessionState) cells.Signal0 { state.ended.Clone() }) }
+
+    fn OnEnded(self, $handler fn() void) void { discard self.signal().Connect($handler) }
+
+    /// Ends the session once, and tells the frontend when it did not ask for it.
+    fn End(self, notifyFrontend bool) void {
+        if self.IsClosed() return
+        const registered = cells.Change(self.state, fn(&state sessionState) bool {
+            const before = state.registered
+            state.closed = true
+            state.registered = false
+            before
+        })
+        const handle = self.Handle()
+        if notifyFrontend {
+            const bus = cells.Read(self.state, fn(state sessionState) sinty.Bus { state.bus.Share() })
+            bus.Emit(handle, sessionInterface(), "Closed", sinty.VariantTuple0())
+        }
+        if registered { dropHandle(handle) }
+        self.signal().Emit()
+    }
+}
+
+/// Puts a session of an application on the bus.
+fn NewPortalSession(bus sinty.Bus, handle String, appId String) PortalSession {
+    const session = PortalSession {
+        state = cells.NewCell(sessionState {
+            bus = bus.Share() appId = text.Copy(appId) handle = text.Copy(handle) closed = false registered = false
+            ended = cells.NewSignal0()
+        })
+    }
+    const ending = session.Clone()
+    const xml = interfaceXml(sessionInterface(), methodXml("Close", "") + "<signal name='Closed'/>" + versionXml())
+    const exported = bus.Export(handle, xml, sessionInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($ending) {
+        if answerProperties(call, parameters, versionOf(1)) return
+        ending.End(false)
+        call.ReturnEmpty()
+    }) else { return session }
+    keepHandle(handle, $exported)
+    session.state.Edit(fn(&state sessionState) void { state.registered = true })
+    session
+}

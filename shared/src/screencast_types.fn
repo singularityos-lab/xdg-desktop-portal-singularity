@@ -1,0 +1,129 @@
+package singularity.portal
+
+import sinty.collections as col
+import sinty.jsondoc
+import sit
+import std.text
+
+fn ScreencastSourceMonitor() u32 { 1 }
+
+fn ScreencastSourceWindow() u32 { 2 }
+
+fn ScreencastCursorHidden() u32 { 1 }
+
+fn ScreencastCursorEmbedded() u32 { 2 }
+
+/// A screen or a window that can be shared.
+struct ScreenCastSource {
+    SourceType u32
+    SourceId String
+    Label String
+    AppId String
+
+    fn Copy(self) ScreenCastSource {
+        ScreenCastSource {
+            SourceType = self.SourceType SourceId = text.Copy(self.SourceId) Label = text.Copy(self.Label) AppId = text.Copy(self.AppId)
+        }
+    }
+}
+
+fn NewScreenCastSource(sourceType u32, sourceId String, label String, appId String) ScreenCastSource {
+    ScreenCastSource { SourceType = sourceType SourceId = text.Copy(sourceId) Label = text.Copy(label) AppId = text.Copy(appId) }
+}
+
+/// The source the user chose.
+struct ScreenCastSelection {
+    SourceType u32
+    SourceId String
+
+    fn Copy(self) ScreenCastSelection { ScreenCastSelection { SourceType = self.SourceType SourceId = text.Copy(self.SourceId) } }
+}
+
+fn NewScreenCastSelection(sourceType u32, sourceId String) ScreenCastSelection {
+    ScreenCastSelection { SourceType = sourceType SourceId = text.Copy(sourceId) }
+}
+
+/// How the choice of a source ended.
+enum ScreenCastChooserResult {
+    Selected(ScreenCastSelection)
+    Cancelled
+    Failed
+}
+
+/// The version of the documents the chooser and the daemon exchange.
+fn protocolVersion() i64 { 1 }
+
+/// Writes the sources for the chooser.
+fn EncodeScreenCastSources(sources col.Vec<ScreenCastSource>) String {
+    const object = jsondoc.NewObject()
+    object.SetIntMember("version", protocolVersion())
+    const array = jsondoc.NewArray()
+    sources.Each(fn(index i32, source ScreenCastSource) void capture(array) {
+        discard index
+        const item = jsondoc.NewObject()
+        item.SetIntMember("type", i64.From(source.SourceType))
+        item.SetStringMember("id", source.SourceId)
+        item.SetStringMember("label", source.Label)
+        item.SetStringMember("app_id", source.AppId)
+        array.AddObjectElement(item)
+    })
+    object.SetArrayMember("sources", array)
+    jsondoc.ToString(jsondoc.ObjectNode(object), false)
+}
+
+fn validVersion(object jsondoc.Object) bool { wholeNumber(object, "version") && object.GetIntMember("version") == protocolVersion() }
+
+fn hasText(object jsondoc.Object, name String) bool { plainText(object.GetMember(name)) }
+
+fn sourceTypeOf(object jsondoc.Object) Option<u32> {
+    if !wholeNumber(object, "type") return .None
+    const kind = u32.From(object.GetIntMember("type")) else { return .None }
+    if kind != ScreencastSourceMonitor() && kind != ScreencastSourceWindow() return .None
+    .Some(kind)
+}
+
+/// Reads the sources the daemon offers; those that are not complete are left out.
+fn DecodeScreenCastSources(data String) col.Vec<ScreenCastSource> {
+    var sources = col.NewVec<ScreenCastSource>()
+    const root = jsondoc.Parse(data) else problem {
+        sit.Warning("", "ScreenCastJson: invalid source document: " + problem)
+        return sources
+    }
+    if !isObject(root) return sources
+    const object = root.GetObject()
+    if !validVersion(object) || !isArray(object.GetMember("sources")) return sources
+    const array = object.GetArrayMember("sources")
+    var index u32 = 0
+    while index < array.GetLength() {
+        const node = array.GetElement(index)
+        index += 1
+        if !isObject(node) continue
+        const item = node.GetObject()
+        if !hasText(item, "id") || !hasText(item, "label") continue
+        if item.HasMember("app_id") && !hasText(item, "app_id") continue
+        const kind = sourceTypeOf(item) else { continue }
+        const id = item.GetStringMember("id")
+        if id == "" continue
+        sources.Push(NewScreenCastSource(kind, id, item.GetStringMember("label"), textMember(item, "app_id")))
+    }
+    sources
+}
+
+/// Writes the choice of the user.
+fn EncodeScreenCastSelection(selection ScreenCastSelection) String {
+    const object = jsondoc.NewObject()
+    object.SetIntMember("version", protocolVersion())
+    object.SetIntMember("type", i64.From(selection.SourceType))
+    object.SetStringMember("id", selection.SourceId)
+    jsondoc.ToString(jsondoc.ObjectNode(object), false)
+}
+
+/// Reads the choice of the user; nothing when it is not one.
+fn DecodeScreenCastSelection(data String) Option<ScreenCastSelection> {
+    const object = parseObject(data) else { return .None }
+    if !validVersion(object) || !hasText(object, "id") return .None
+    const kind = sourceTypeOf(object) else { return .None }
+    const id = object.GetStringMember("id")
+    if id == "" return .None
+    .Some(NewScreenCastSelection(kind, id))
+}

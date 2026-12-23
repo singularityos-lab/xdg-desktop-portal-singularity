@@ -1,0 +1,50 @@
+package singularity.portal
+
+import sinty.cells
+
+struct cancelState {
+    cancelled bool
+    told cells.Signal0
+}
+
+/// Stops work that is waiting for the user. Clones stop the same work; the null one never stops anything.
+struct Cancel {
+    state cells.Cell<cancelState>
+
+    fn Clone(self) Cancel { Cancel { state = self.state.Clone() } }
+
+    fn IsNull(self) bool { self.state.IsNull() }
+
+    fn IsCancelled(self) bool {
+        if self.IsNull() return false
+        cells.Read(self.state, fn(state cancelState) bool { state.cancelled })
+    }
+
+    /// Stops the work; only the first time counts.
+    fn Cancel(self) void {
+        if self.IsNull() || self.IsCancelled() return
+        self.state.Edit(fn(&state cancelState) void { state.cancelled = true })
+        self.told().Emit()
+    }
+
+    fn told(self) cells.Signal0 { cells.Read(self.state, fn(state cancelState) cells.Signal0 { state.told.Clone() }) }
+
+    /// Calls the handler when the work is stopped, at once when it already was.
+    fn OnCancelled(self, $handler fn() void) u64 {
+        if self.IsNull() return 0
+        if self.IsCancelled() {
+            handler()
+            return 0
+        }
+        self.told().Connect($handler)
+    }
+
+    fn Disconnect(self, id u64) void {
+        if self.IsNull() || id == 0 return
+        self.told().Disconnect(id)
+    }
+}
+
+fn NewCancel() Cancel { Cancel { state = cells.NewCell(cancelState { cancelled = false told = cells.NewSignal0() }) } }
+
+fn NoCancel() Cancel { Cancel { state = cells.NullCell<cancelState>() } }
