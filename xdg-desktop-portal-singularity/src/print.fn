@@ -183,12 +183,21 @@ struct PrintPortal {
     }
 }
 
+/// Makes the window of another program the parent of a window that has its surface.
+fn raiseAbove(window sit.Window, handle String) bool {
+    const surface = window.GetSurface() else { return false }
+    const toplevel = surface.AsToplevel() else { return false }
+    toplevel.SetTransientForExported(handle)
+}
+
 /// Places a dialog above the window that a program exported for it.
 fn placeAbove(window sit.Window, parent String) void {
     const prefix = "wayland:"
     if !text.StartsWith(parent, prefix) { return }
-    const handle = text.Slice(parent, 8, text.Length(parent)) else { "" }
-    if !window.SetTransientForExported(handle) { sit.Debug("", "Cannot parent print dialog to " + handle) }
+    const handle = text.Slice(parent, 8, text.ByteLen(parent)) else { "" }
+    discard window.OnRealize(fn() void capture(window, handle) {
+        if !raiseAbove(window, handle) { sit.Debug("", "Cannot parent print dialog to " + handle) }
+    })
     window.SetModal(true)
 }
 
@@ -206,7 +215,8 @@ fn saveDocument(descriptor i32, path String) String {
             failure = linux.Describe(problem)
             break
         }
-        if piece.len() == 0 { break }
+        const count = piece.Len() else { break }
+        if count == 0 { break }
         const written = linux.WriteAll(target, piece)
         match written {
             Ok(done): { discard done }
@@ -251,10 +261,11 @@ fn DocumentKind(path String) String {
 
 fn startsWithBytes(data bytes.Bytes, prefix String) bool {
     const wanted = bytes.FromText(prefix)
-    if data.len() < wanted.len() { return false }
     var index u64 = 0
-    while index < wanted.len() {
-        if data[index] != wanted[index] { return false }
+    while index < text.ByteLen(prefix) {
+        const found = data.At(index) else { return false }
+        const expected = wanted.At(index) else { return false }
+        if found != expected { return false }
         index += 1
     }
     true

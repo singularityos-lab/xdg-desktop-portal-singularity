@@ -1,0 +1,246 @@
+format foundation.lock/v1
+root xdg-desktop-portal-singularity 0.1.0
+target linux
+foreign c singularity-portal-native 0.1.0 path native abi c/v1 sha256:4d77c5548932d8917d0e63d3b11cdb7e46d37e492a2e5f43a65e8fae23d8d900
+package dbus 0.1.7 sha256:25269c27c5f76323607590ef1781a14d384abccc4a730af50662b12210677e33 registry foundation
+package dirwatch 0.1.1 sha256:328f2788933a3fd132e2ba1f668ab70f4ef3bf394652afbbde0ec46b57148b87 registry foundation
+package download 0.1.4 sha256:b2b47a072531e86b4a7e19a1d169a5135dc9557aec7898ded98a43fe3ab1c24e registry foundation
+package gvariant 0.1.0 sha256:6de2c087fd8ac6aabe8d37d7dd351dd8505e810bab2d8396795822b7928d3902 registry foundation
+package gvdb 0.1.0 sha256:3ead2e71848fea0c353acf650ba47bbcc084c1e0f31e223a825b34e8041bc606 registry foundation
+package keyfile 0.1.0 sha256:adebcc0ca465c69ffb0e6fcbbbf395b716f3866085805a340e6582ceefa28a26 registry foundation
+package linux 0.2.20 sha256:887a0da74bf6ea129168806b16dbd9c2d13f0626cb306fba11c3186c1b7be5ba registry foundation
+package reals 0.1.5 sha256:d3367b4b3f477dd2f021b2acf5dca46ae6a6b8dfa79ae07d300cbed926de5551 registry foundation
+package singularity.portal 0.1.0 sha256:d4c51dc19521668bfea65389379ca43dd80840757d0811b86887f1efa93fa7dc path ../shared
+package sinty 0.1.62 sha256:69ae94ac7db9444b8def517df860b75f1a288e3e67bae821d62e90e1c284cea4 path ../../libsinty-own/repo/sinty
+package sinty.appcore 0.1.0 sha256:82a0e3d7d98358c74b3a8016de465fdda55a38741c7cd5e6c9144ea5e0bd5f37 path ../../libsinty-own/repo/appcore
+package sinty.cells 0.1.0 sha256:171d893b6a833dcd295dde706cbfdb0e3f4d5c5e145bfdc7900dc90f2a93b8c5 path ../../libsinty-own/repo/cells
+package sinty.collections 0.1.2 sha256:88bdbf198127a2d81d8f094c2f9847a64dd219dced83d58aefc0b7ada103f95e registry foundation
+package sinty.drawing 0.1.0 sha256:b32ac831d46cf2d973f99d42aab94aee14b31c58578d59e41ecf04b79c44c75c path ../../libsinty-own/repo/drawing
+package sinty.fibercore 0.1.0 sha256:7e3ed2fdf7a131859a7d5b604280cf0bd80b06adb67ef5bfdfa8d3f13a183cfc path ../../libsinty-own/repo/fibercore
+package sinty.fibers 0.1.0 sha256:f2203e1531ded8eaa0078aff7ee2fa8c56d0b40a527a9e17d040c4f7730fdb9b path ../../libsinty-own/repo/fibers
+package sinty.i18n 0.1.6 sha256:cd6e3844209dcfeaba6bf28a55784959575fb885d955b1084669dc585afbebbe path ../../libsinty-own/repo/i18n
+package sinty.imaging 0.1.2 sha256:5570464106507a1151f090c10197a92a28d28640ed7bbcecb85fd3a3aab3ddde path ../../libsinty-own/repo/imaging
+package sinty.iride 0.1.0 sha256:7aba9b49f49afe30cc9bd9a90ac1a45025cb9e1d145fc317c4a359046afb8f97 registry foundation
+package sinty.iride.native 0.1.0 sha256:0e31e722639b18e6440a7de27a08fb1cd1ec88b3b88a131d65fdf62bf191543c registry foundation
+package sinty.json 0.1.4 sha256:72c84bfb81a2cfba6cd2f069fd92175659d794d2c9907fa65f4947e1781dd249 path ../../libsinty-own/repo/json
+package sinty.jsondoc 0.1.0 sha256:ef1e2a885c26eca42bda2da79ac696dc80c5cbf657a9835965d89ec3be98f404 path ../../libsinty-own/repo/jsondoc
+package sinty.keychain 0.2.0 sha256:9798be694269acc9b08b49588c78c21b0da2ad29d92f4f39e70d73ebf06967cb path ../../libsinty-own/repo/keychain
+package sinty.numeric 0.1.4 sha256:29bc3c4cadd767dc16cab0439105aaaa8c2e96ea39746a580a245eb59b58730e path ../../libsinty-own/repo/numeric
+package sinty.platform 0.1.0 sha256:7e562344328ef3d32f5fa65c9349a478eadf76215a011f6a15109aa9e044e783 path ../../libsinty-own/repo/platform
+package sinty.print 0.1.3 sha256:64453c839ab1e845e344b423985eb095a9a38d704b98ecf523ddabcc744c343d path ../../libsinty-own/repo/print
+package sinty.printing 0.1.0 sha256:b35d98d65df132ffacb4ad1a198abee269a3884ec22067d532f8c06ded5bc634 path ../../libsinty-own/repo/printing
+package sinty.qr 0.1.2 sha256:7ccfeb79f88b4200295817d6cdab83ef7da649728721fde84254cdb20a2028b0 path ../../libsinty-own/repo/qr
+package sinty.services 0.1.23 sha256:8c8bddb35860eb456cf3b6e2cd14e50b05959817e0429fc16a788b179e896080 path ../../libsinty-own/repo/services
+package sinty.sharinghost 0.1.0 sha256:1621f1ca126a62e5af842fccb5e30962dfb5ae497f1b05010b1fc9a458e07c82 path ../../libsinty-own/repo/sharinghost
+package sinty.streams 0.1.0 sha256:e937c663fbbe15b756d98858f1e4169634aeca268b9409b815d25dab71e1476a path ../../libsinty-own/repo/streams
+package sinty.style 0.1.2 sha256:077093773d82de489ea2cb465d8277e1937a04993d8b4506bf6fab55713f4a47 registry foundation
+package sinty.system 0.1.15 sha256:6e4e528a196bd8a417a837fd0a235f8861398dd9dde0a2746941a01095b9f2ba path ../../libsinty-own/repo/system
+package sinty.values 0.1.0 sha256:662119af1c6ffca898afb6688ce6137a1963365af0a39086b4ca8d80106106ea path ../../libsinty-own/repo/values
+package sinty.wayland 0.1.6 sha256:c0da51b746c99a0cf6f1b3598e91c6d9cd78a44f682aeaac152b18b65dbf05e8 path ../../libsinty-own/repo/wayland
+package sinty.xml 0.1.0 sha256:d0f9396364064fc0234881616fb96ac1cb64d80691277eb2596c3097f0dc7268 path ../../libsinty-own/repo/xml
+package sinty.xmldoc 0.1.0 sha256:fff2338500d86a1bcf6f14a3d0dcd159d62e1a98ebb58e46d103aefd0f603374 path ../../libsinty-own/repo/xmldoc
+package sit 1.0.0 sha256:1d13591101a1e76022497276c85b9b207349c7aebb3f0d887d5ea5f38a7112a8 path ../../libsinty-own/sit/foundation/sit
+package sit.gio 1.0.0 sha256:7603c05852e98c4e99bbec82e0763327d1a99d671650161fbd07cb90c660c8fd path ../../libsinty-own/sit/foundation/gio
+package sit.glib 0.1.18 sha256:e29d3cd0dbca3ffbefb05885ba12e85ca0a880a9d28b9ea2beff51fd36a422a2 registry foundation
+package sit.gobject 0.1.10 sha256:c3f414005c9208f8a83c2671124ca4637b25c8c68d4a5a5d1f971ed3d592407a registry foundation
+package sit.layout 0.1.0 sha256:755b738ed473fac85beeff69093ee53ebec8cef7182572b6d2e0eee2c7ef0970 path ../../libsinty-own/sit/foundation/layout
+package texts 0.1.15 sha256:961d67d441c18041d282dbe616d643eba360eaa2ec1671c8c41671858d9e9abe registry foundation
+package users 0.1.2 sha256:f7665909a37b0e3917282a6523f25e3e45736961b0c508815f2392302fb8b6e5 registry foundation
+package xdg 0.1.1 sha256:b01b822c9aea4c25605f9c010d7b92d49543b9cf304e154d5e93d767c4619c73 registry foundation
+edge dbus gvariant
+edge dirwatch linux
+edge dirwatch texts
+edge download linux
+edge gvariant reals
+edge gvariant texts
+edge gvdb gvariant
+edge gvdb texts
+edge keyfile reals
+edge keyfile texts
+edge linux texts
+edge singularity.portal linux
+edge singularity.portal sinty
+edge singularity.portal sinty.cells
+edge singularity.portal sinty.collections
+edge singularity.portal sinty.fibers
+edge singularity.portal sinty.jsondoc
+edge singularity.portal sit
+edge singularity.portal sit.gio
+edge singularity.portal texts
+edge sinty dbus
+edge sinty download
+edge sinty gvariant
+edge sinty keyfile
+edge sinty linux
+edge sinty reals
+edge sinty sinty.collections
+edge sinty sinty.i18n
+edge sinty sinty.iride.native
+edge sinty sinty.json
+edge sinty sinty.numeric
+edge sinty sinty.style
+edge sinty sinty.xml
+edge sinty sit
+edge sinty sit.gio
+edge sinty texts
+edge sinty.appcore gvariant
+edge sinty.appcore reals
+edge sinty.appcore sinty
+edge sinty.appcore sinty.cells
+edge sinty.appcore sinty.collections
+edge sinty.appcore sinty.fibers
+edge sinty.appcore sinty.jsondoc
+edge sinty.appcore sinty.platform
+edge sinty.appcore sinty.streams
+edge sinty.appcore sinty.values
+edge sinty.appcore sit
+edge sinty.appcore sit.gio
+edge sinty.appcore texts
+edge sinty.cells sinty.collections
+edge sinty.cells texts
+edge sinty.drawing sinty.cells
+edge sinty.drawing sinty.imaging
+edge sinty.drawing sinty.numeric
+edge sinty.drawing sinty.values
+edge sinty.drawing sit
+edge sinty.fibers sinty.cells
+edge sinty.fibers sinty.fibercore
+edge sinty.fibers sit
+edge sinty.i18n texts
+edge sinty.imaging sinty.i18n
+edge sinty.imaging sinty.numeric
+edge sinty.imaging sit
+edge sinty.imaging sit.gio
+edge sinty.imaging texts
+edge sinty.json sinty.collections
+edge sinty.jsondoc sinty.cells
+edge sinty.jsondoc sinty.json
+edge sinty.jsondoc sinty.values
+edge sinty.keychain sinty
+edge sinty.keychain sinty.collections
+edge sinty.keychain texts
+edge sinty.numeric reals
+edge sinty.platform keyfile
+edge sinty.platform sinty.cells
+edge sinty.platform sinty.values
+edge sinty.platform sinty.xmldoc
+edge sinty.platform sit.gio
+edge sinty.platform texts
+edge sinty.print linux
+edge sinty.print reals
+edge sinty.print sinty
+edge sinty.print sinty.collections
+edge sinty.print sinty.i18n
+edge sinty.print sinty.numeric
+edge sinty.print sinty.system
+edge sinty.print sit
+edge sinty.print sit.gio
+edge sinty.print texts
+edge sinty.printing sinty
+edge sinty.printing sinty.appcore
+edge sinty.printing sinty.cells
+edge sinty.printing sinty.collections
+edge sinty.printing sinty.drawing
+edge sinty.printing sinty.fibers
+edge sinty.printing sinty.i18n
+edge sinty.printing sinty.jsondoc
+edge sinty.printing sinty.numeric
+edge sinty.printing sinty.platform
+edge sinty.printing sinty.print
+edge sinty.printing sinty.streams
+edge sinty.printing sinty.system
+edge sinty.printing sinty.values
+edge sinty.printing sit
+edge sinty.printing texts
+edge sinty.qr sinty.i18n
+edge sinty.qr sinty.numeric
+edge sinty.qr sit
+edge sinty.qr sit.gio
+edge sinty.qr texts
+edge sinty.services download
+edge sinty.services gvariant
+edge sinty.services keyfile
+edge sinty.services linux
+edge sinty.services reals
+edge sinty.services sinty
+edge sinty.services sinty.cells
+edge sinty.services sinty.collections
+edge sinty.services sinty.i18n
+edge sinty.services sinty.json
+edge sinty.services sinty.keychain
+edge sinty.services sinty.qr
+edge sinty.services sinty.system
+edge sinty.services sinty.xml
+edge sinty.services sit
+edge sinty.services sit.gio
+edge sinty.services texts
+edge sinty.services xdg
+edge sinty.sharinghost sinty
+edge sinty.sharinghost sinty.collections
+edge sinty.sharinghost sinty.i18n
+edge sinty.sharinghost sinty.wayland
+edge sinty.sharinghost sit
+edge sinty.sharinghost sit.gio
+edge sinty.sharinghost texts
+edge sinty.streams sinty.cells
+edge sinty.streams sinty.fibers
+edge sinty.streams sinty.values
+edge sinty.system keyfile
+edge sinty.system reals
+edge sinty.system sinty.collections
+edge sinty.system sit
+edge sinty.system sit.gio
+edge sinty.system texts
+edge sinty.system xdg
+edge sinty.values sinty.cells
+edge sinty.wayland sinty
+edge sinty.wayland sinty.numeric
+edge sinty.wayland sit
+edge sinty.wayland sit.gio
+edge sinty.wayland texts
+edge sinty.xml sinty.collections
+edge sinty.xml sinty.numeric
+edge sinty.xml texts
+edge sit dbus
+edge sit gvariant
+edge sit reals
+edge sit sinty.collections
+edge sit sinty.iride
+edge sit sit.gio
+edge sit sit.layout
+edge sit texts
+edge sit.gio dbus
+edge sit.gio dirwatch
+edge sit.gio gvariant
+edge sit.gio gvdb
+edge sit.gio keyfile
+edge sit.gio linux
+edge sit.gio reals
+edge sit.gio sinty.collections
+edge sit.gio sit.glib
+edge sit.gio sit.gobject
+edge sit.gio texts
+edge sit.gobject sit.glib
+edge users linux
+edge users texts
+edge xdg linux
+edge xdg texts
+edge xdg users
+edge xdg-desktop-portal-singularity keyfile
+edge xdg-desktop-portal-singularity linux
+edge xdg-desktop-portal-singularity singularity.portal
+edge xdg-desktop-portal-singularity sinty
+edge xdg-desktop-portal-singularity sinty.appcore
+edge xdg-desktop-portal-singularity sinty.cells
+edge xdg-desktop-portal-singularity sinty.collections
+edge xdg-desktop-portal-singularity sinty.fibers
+edge xdg-desktop-portal-singularity sinty.i18n
+edge xdg-desktop-portal-singularity sinty.jsondoc
+edge xdg-desktop-portal-singularity sinty.printing
+edge xdg-desktop-portal-singularity sinty.services
+edge xdg-desktop-portal-singularity sinty.sharinghost
+edge xdg-desktop-portal-singularity sinty.system
+edge xdg-desktop-portal-singularity sinty.values
+edge xdg-desktop-portal-singularity sit
+edge xdg-desktop-portal-singularity sit.gio
+edge xdg-desktop-portal-singularity texts

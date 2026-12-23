@@ -5,16 +5,21 @@ import sinty
 import sit
 import std.bytes
 import std.text
+import texts
 
 /// Reads the whole question that the portal wrote to the program, without its line ends.
 fn ReadQuestion() String {
-    var data = ""
+    const opened = bytes.NewBuilder(18446744073709551615) else { return "" }
+    var asked = opened
     while true {
         const piece = linux.ReadSome(0, 65536) else { break }
-        if piece.len() == 0 { break }
-        data = data + piece.text()
+        const count = piece.Len() else { break }
+        if count == 0 { break }
+        asked.Write(piece) else { break }
     }
-    text.Replace(data, "\n", "")
+    const whole = asked.Finish() else { return "" }
+    const data = whole.Text() else { return "" }
+    texts.Replace(data, "\n", "")
 }
 
 /// Writes a line to a descriptor of the program, such as 1 for its output.
@@ -25,12 +30,12 @@ fn RunQuestion(identifier String, args [String], $open fn(sit.Application) void)
     const app = sit.NewApplication(identifier, 32)
     const shown = app
     discard app.OnActivate(fn() void capture(shown, $open) {
-        if shown.GetWindows().len() > 0 { return }
+        if shown.GetWindows().Len() > 0 { return }
         sinty.PinBrandThemes()
         discard sinty.LoadTheme()
         shown.Hold()
         open(shown)
     })
-    const program = if args.len() > 0 { text.Copy(args[0]) } else { text.Copy(identifier) }
+    const program = if len(args) > 0 { text.Copy(args[0]) } else { text.Copy(identifier) }
     app.Run([program])
 }

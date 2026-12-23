@@ -266,5 +266,5 @@ fn SiblingProgram(name String) String {
 fn PortalAppName(appId String) String {
     if appId == "" { return "" }
     const app = sinty.DesktopAppForId(appId + ".desktop") else { return text.Copy(appId) }
-    app.Name
+    text.Copy(app.Name)
 }
