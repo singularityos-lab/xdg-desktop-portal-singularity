@@ -145,7 +145,7 @@ struct RemoteDesktopPortal {
         const consent = self.consent.Ask(RemoteConsentRequest(session), asked.Cancel)
         asked.Unexport()
         const known = self.Lookup(sessionHandle) else { return answered(1) }
-        if asked.Cancel.IsCancelled() { return answered(1) }
+        if asked.Cancel.IsCancelled() || session.Session.IsClosed() { return answered(1) }
         if !consent.Granted() { return answered(consent.Response) }
 
         var allowed u32 = 0
