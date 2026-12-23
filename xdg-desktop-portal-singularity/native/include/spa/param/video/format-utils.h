@@ -5,13 +5,13 @@
 #ifndef SPA_PARAM_VIDEO_FORMAT_UTILS_H
 #define SPA_PARAM_VIDEO_FORMAT_UTILS_H
 
-#include <spa/param/format-utils.h>
-#include <spa/param/video/format.h>
-#include <spa/param/video/raw-utils.h>
-#include <spa/param/video/dsp-utils.h>
-#include <spa/param/video/h264-utils.h>
-#include <spa/param/video/h265-utils.h>
-#include <spa/param/video/mjpg-utils.h>
+#include "../format-utils.h"
+#include "format.h"
+#include "raw-utils.h"
+#include "dsp-utils.h"
+#include "h264-utils.h"
+#include "h265-utils.h"
+#include "mjpg-utils.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -5,8 +5,8 @@
 #ifndef SPA_PARAM_FORMAT_UTILS_H
 #define SPA_PARAM_FORMAT_UTILS_H
 
-#include <spa/pod/parser.h>
-#include <spa/param/format.h>
+#include "../pod/parser.h"
+#include "format.h"
 
 #ifdef __cplusplus
 extern "C" {

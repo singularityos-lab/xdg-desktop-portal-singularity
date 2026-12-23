@@ -1,0 +1,213 @@
+package main
+
+import singularity.portal
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.fibers
+import sit.gio
+import std.format
+import std.text
+
+fn recorderInterface() String { "dev.sinty.portal.ScreenRecorder" }
+
+fn deniedError() String { "org.freedesktop.DBus.Error.AccessDenied" }
+
+fn recorderXml() String {
+    interfaceXml(
+        recorderInterface(),
+        methodXml("ListWindows", outArgument("s", "result")) +
+            methodXml(
+                "StartCapture",
+                inArgument("u", "source_type") + inArgument("s", "source_id") + inArgument("b", "paint_cursors") +
+                    outArgument("u", "handle") + outArgument("u", "node_id")
+            ) + methodXml("StopCapture", inArgument("u", "handle"))
+    )
+}
+
+/// An error of the bus: its name and its words.
+struct BusFailure {
+    Name String
+    Message String
+
+    fn Give(self, call sinty.Invocation) void { call.Fail(self.Name, self.Message) }
+}
+
+fn busFailure(name String, message String) BusFailure { BusFailure { Name = name + "" Message = message + "" } }
+
+struct ownedCapture {
+    recording ScreenCapture
+    owner String
+}
+
+struct recorderState {
+    captures col.Map<ownedCapture>
+    watches col.Map<u32>
+    next u32
+}
+
+/// A capture that was started: its number for the caller and its stream.
+struct StartedCapture {
+    Handle u32
+    NodeId u32
+}
+
+/// Captures screens and windows for the screen recorder of the desktop, without asking.
+struct ScreenRecorder {
+    manager CaptureManager
+    bus Option<sinty.Bus>
+    state cells.Cell<recorderState>
+
+    fn Clone(self) ScreenRecorder { ScreenRecorder { manager = self.manager.Clone() bus = shareBus(self.bus) state = self.state.Clone() } }
+
+    /// Refuses callers in a sandbox, which have to use the portal that asks the user.
+    fn checkCaller(self, sender String) Option<BusFailure> {
+        const bus = self.bus else { return .None }
+        const reply = bus.CallSync(
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID",
+            sinty.VariantTuple1(sinty.VariantText(sender)), -1
+        ) else problem { return .Some(busFailure(deniedError(), "Cannot identify the caller: " + problem)) }
+        const mark = "/proc/" + format.U32(reply.At(0).Uint32()) + "/root/.flatpak-info"
+        if !gio.FileTest(mark, gio.FileTestExists()) { return .None }
+        .Some(busFailure(deniedError(), "Sandboxed applications must use the ScreenCast portal"))
+    }
+
+    fn ListWindows(self, sender String) Result<String, BusFailure> {
+        match self.checkCaller(sender) {
+            Some(failure): { return .Err(failure) }
+            None: {}
+        }
+        .Ok(portal.EncodeScreenCastSources(self.manager.Sources(portal.ScreencastSourceWindow())))
+    }
+
+    /// Starts a capture and waits up to five seconds for its stream, on work that can pause.
+    fn StartCapture(self, sourceType u32, sourceId String, paintCursors bool, sender String) Result<StartedCapture, BusFailure> {
+        match self.checkCaller(sender) {
+            Some(failure): { return .Err(failure) }
+            None: {}
+        }
+        if sourceType != portal.ScreencastSourceMonitor() && sourceType != portal.ScreencastSourceWindow() {
+            return .Err(busFailure("org.freedesktop.DBus.Error.InvalidArgs", "Unknown source type " + format.U32(sourceType)))
+        }
+        if (self.manager.AvailableTypes() & sourceType) == 0 {
+            return .Err(busFailure("org.freedesktop.DBus.Error.NotSupported", "The compositor cannot capture this source type"))
+        }
+        const recording = self.manager.Create(sourceType, sourceId, paintCursors) else {
+            return .Err(busFailure("org.freedesktop.DBus.Error.FileNotFound", "No capture source named " + sourceId))
+        }
+        var waited = 0
+        while !recording.Failed() && recording.NodeId() == noNode() && waited < 5000 {
+            fibers.Sleep(10)
+            waited += 10
+        }
+        const node = recording.NodeId()
+        if recording.Failed() || node == noNode() {
+            recording.Stop()
+            return .Err(busFailure(failedError(), "The compositor did not deliver any frames"))
+        }
+        const handle = cells.Change(self.state, fn(&state recorderState) u32 capture(recording, sender) {
+            const number = state.next
+            state.next += 1
+            state.captures.Set(format.U32(number), ownedCapture { recording = recording.Clone() owner = text.Copy(sender) })
+            number
+        })
+        self.watchOwner(sender)
+        .Ok(StartedCapture { Handle = handle NodeId = node })
+    }
+
+    /// Stops a capture; only the program that started it can.
+    fn StopCapture(self, handle u32, sender String) Option<BusFailure> {
+        const key = format.U32(handle)
+        const owned = cells.Read(self.state, fn(state recorderState) bool capture(key, sender) {
+            var same = false
+            discard state.captures.Visit(key, fn(held ownedCapture) void capture(sender, &same) { same = held.owner == sender })
+            same
+        })
+        if !owned { return .Some(busFailure(deniedError(), "Unknown capture " + key)) }
+        self.release(key)
+        .None
+    }
+
+    fn ActiveCaptures(self) i32 { cells.Read(self.state, fn(state recorderState) i32 { state.captures.Len() }) }
+
+    fn capturesOf(self, owner String) col.Vec<String> {
+        var keys = col.NewVec<String>()
+        cells.Read(self.state, fn(state recorderState) bool capture(owner, &keys) {
+            state.captures.Each(fn(key String, held ownedCapture) void capture(owner, &keys) {
+                if held.owner == owner { keys.Push(text.Copy(key)) }
+            })
+            true
+        })
+        keys
+    }
+
+    /// Stops the captures of a program that is gone.
+    fn ReleaseOwner(self, owner String) void {
+        self.capturesOf(owner).Each(fn(index i32, key String) void capture(self) {
+            discard index
+            self.release(key)
+        })
+    }
+
+    fn release(self, key String) void {
+        const found = cells.Change(self.state, fn(&state recorderState) Option<ownedCapture> capture(key) { state.captures.Remove(key) })
+        const held = found else { return }
+        held.recording.Stop()
+        if self.capturesOf(held.owner).Len() == 0 { self.unwatchOwner(held.owner) }
+    }
+
+    fn watchOwner(self, owner String) void {
+        const bus = self.bus else { return }
+        if cells.Read(self.state, fn(state recorderState) bool capture(owner) { state.watches.Has(owner) }) { return }
+        const watching = self.Clone()
+        const name = text.Copy(owner)
+        const watch = bus.WatchName(owner, fn(present bool) void capture($watching, $name) {
+            if !present { watching.ReleaseOwner(name) }
+        })
+        self.state.Edit(fn(&state recorderState) void capture(owner, watch) { state.watches.Set(owner, watch) })
+    }
+
+    fn unwatchOwner(self, owner String) void {
+        const watch = cells.Change(self.state, fn(&state recorderState) Option<u32> capture(owner) { state.watches.Remove(owner) })
+        const id = watch else { return }
+        const bus = self.bus else { return }
+        bus.Unsubscribe(id)
+    }
+
+    fn answer(self, call sinty.Invocation, parameters sinty.Variant) void {
+        if call.Method == "ListWindows" {
+            match self.ListWindows(call.Sender) {
+                Ok(windows): call.Return(sinty.VariantTuple1(sinty.VariantText(windows)))
+                Err(failure): failure.Give(call)
+            }
+            return
+        }
+        if call.Method == "StopCapture" {
+            match self.StopCapture(parameters.At(0).Uint32(), call.Sender) {
+                Some(failure): failure.Give(call)
+                None: call.ReturnEmpty()
+            }
+            return
+        }
+        match self.StartCapture(parameters.At(0).Uint32(), parameters.At(1).Text(), parameters.At(2).Bool(), call.Sender) {
+            Ok(started): call.Return(sinty.VariantTuple2(sinty.VariantUint32(started.Handle), sinty.VariantUint32(started.NodeId)))
+            Err(failure): failure.Give(call)
+        }
+    }
+
+    fn Register(self) void {
+        const bus = self.bus else { return }
+        const owner = self.Clone()
+        discard serve(
+            bus, "/dev/sinty/portal/ScreenRecorder", recorderXml(), recorderInterface(),
+            fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) { owner.answer(call, parameters) }
+        )
+    }
+}
+
+fn NewScreenRecorder($manager CaptureManager, $bus Option<sinty.Bus>) ScreenRecorder {
+    ScreenRecorder {
+        manager = manager bus = bus
+        state = cells.NewCell(recorderState { captures = col.NewMap<ownedCapture>() watches = col.NewMap<u32>() next = 1 })
+    }
+}

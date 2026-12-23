@@ -76,9 +76,9 @@ fn validVersion(object jsondoc.Object) bool { wholeNumber(object, "version") && 
 fn hasText(object jsondoc.Object, name String) bool { plainText(object.GetMember(name)) }
 
 fn sourceTypeOf(object jsondoc.Object) Option<u32> {
-    if !wholeNumber(object, "type") return .None
+    if !wholeNumber(object, "type") { return .None }
     const kind = u32.From(object.GetIntMember("type")) else { return .None }
-    if kind != ScreencastSourceMonitor() && kind != ScreencastSourceWindow() return .None
+    if kind != ScreencastSourceMonitor() && kind != ScreencastSourceWindow() { return .None }
     .Some(kind)
 }
 
@@ -89,9 +89,9 @@ fn DecodeScreenCastSources(data String) col.Vec<ScreenCastSource> {
         sit.Warning("", "ScreenCastJson: invalid source document: " + problem)
         return sources
     }
-    if !isObject(root) return sources
+    if !isObject(root) { return sources }
     const object = root.GetObject()
-    if !validVersion(object) || !isArray(object.GetMember("sources")) return sources
+    if !validVersion(object) || !isArray(object.GetMember("sources")) { return sources }
     const array = object.GetArrayMember("sources")
     var index u32 = 0
     while index < array.GetLength() {
@@ -121,9 +121,9 @@ fn EncodeScreenCastSelection(selection ScreenCastSelection) String {
 /// Reads the choice of the user; nothing when it is not one.
 fn DecodeScreenCastSelection(data String) Option<ScreenCastSelection> {
     const object = parseObject(data) else { return .None }
-    if !validVersion(object) || !hasText(object, "id") return .None
+    if !validVersion(object) || !hasText(object, "id") { return .None }
     const kind = sourceTypeOf(object) else { return .None }
     const id = object.GetStringMember("id")
-    if id == "" return .None
+    if id == "" { return .None }
     .Some(NewScreenCastSelection(kind, id))
 }

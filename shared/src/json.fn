@@ -39,6 +39,6 @@ fn textMember(object jsondoc.Object, name String) String {
 /// Reads a document whose root is an object.
 fn parseObject(data String) Option<jsondoc.Object> {
     const root = jsondoc.Parse(data) else { return .None }
-    if !isObject(root) return .None
+    if !isObject(root) { return .None }
     .Some(root.GetObject())
 }

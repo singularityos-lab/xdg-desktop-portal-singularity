@@ -5,7 +5,7 @@
 #ifndef SPA_PARAM_PORT_CONFIG_H
 #define SPA_PARAM_PORT_CONFIG_H
 
-#include <spa/param/param.h>
+#include "param.h"
 
 #ifdef __cplusplus
 extern "C" {

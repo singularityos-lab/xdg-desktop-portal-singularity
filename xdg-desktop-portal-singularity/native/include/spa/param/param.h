@@ -5,7 +5,7 @@
 #ifndef SPA_PARAM_H
 #define SPA_PARAM_H
 
-#include <spa/utils/defs.h>
+#include "../utils/defs.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -77,10 +77,10 @@ enum spa_param_availability {
 	SPA_PARAM_AVAILABILITY_yes,	/**< available */
 };
 
-#include <spa/param/buffers.h>
-#include <spa/param/profile.h>
-#include <spa/param/port-config.h>
-#include <spa/param/route.h>
+#include "buffers.h"
+#include "profile.h"
+#include "port-config.h"
+#include "route.h"
 
 /**
  * \}

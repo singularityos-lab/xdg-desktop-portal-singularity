@@ -13,10 +13,10 @@
 #include <time.h>
 #include <unistd.h>
 
-#include <pipewire/pipewire.h>
-#include <spa/buffer/meta.h>
-#include <spa/param/video/format-utils.h>
-#include <spa/utils/defs.h>
+#include "include/pipewire/pipewire.h"
+#include "include/spa/buffer/meta.h"
+#include "include/spa/param/video/format-utils.h"
+#include "include/spa/utils/defs.h"
 #include <wayland-client.h>
 
 #include "ext-image-capture-source-v1-client-protocol.h"

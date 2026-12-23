@@ -1,0 +1,104 @@
+package main
+
+import sinty
+import sinty.collections as col
+import sit.gio
+import std.text
+import texts
+
+/// A shortcut an application may use while it is in the background.
+struct StoredShortcut {
+    AppId String
+    Id String
+    Description String
+    Accelerator String
+
+    fn Clone(self) StoredShortcut {
+        StoredShortcut {
+            AppId = text.Copy(self.AppId) Id = text.Copy(self.Id) Description = text.Copy(self.Description)
+            Accelerator = text.Copy(self.Accelerator)
+        }
+    }
+}
+
+fn storedType() String { "a(ssss)" }
+
+fn modifierOf(part String) Option<String> {
+    const name = gio.AsciiStrup(part)
+    if name == "CTRL" || name == "CONTROL" || name == "PRIMARY" { return .Some("<Control>") }
+    if name == "ALT" { return .Some("<Alt>") }
+    if name == "SHIFT" { return .Some("<Shift>") }
+    if name == "LOGO" || name == "SUPER" || name == "META" { return .Some("<Super>") }
+    if name == "NUM" { return .Some("") }
+    .None
+}
+
+/// Turns a trigger such as CTRL+a into an accelerator; empty when it cannot be one.
+fn ShortcutAccelerator(trigger String) String {
+    const value = texts.TrimSpace(trigger)
+    if value == "" { return "" }
+    if text.StartsWith(value, "<") { return value }
+    const parts = texts.Split(value, 43)
+    var written = ""
+    var key = ""
+    var index = 0
+    while index < parts.Len() {
+        const part = texts.TrimSpace(parts.At(index))
+        const last = index == parts.Len() - 1
+        index += 1
+        if last {
+            key = if part == "" && index > 1 { "plus" } else { part }
+            continue
+        }
+        const modifier = modifierOf(part) else { return "" }
+        written = written + modifier
+    }
+    if key == "" { return "" }
+    if text.ByteLen(key) == 1 { key = texts.Lower(key) }
+    written + key
+}
+
+/// Writes an accelerator the way people read it, such as Ctrl+A.
+fn ShortcutDescription(accelerator String) String {
+    if accelerator == "" { return "" }
+    var parts = texts.NewList()
+    var rest = text.Copy(accelerator)
+    while text.StartsWith(rest, "<") {
+        const end = text.Find(rest, ">") else { break }
+        const modifier = texts.Slice(rest, 1, end)
+        rest = texts.Slice(rest, end + 1, text.ByteLen(rest))
+        parts.Append(if modifier == "Control" || modifier == "Primary" { "Ctrl" } else { modifier })
+    }
+    if rest != "" { parts.Append(if text.ByteLen(rest) == 1 { gio.AsciiStrup(rest) } else { rest }) }
+    texts.Join(parts, "+")
+}
+
+/// Reads the shortcuts the settings hold.
+fn ParseStoredShortcuts(value sinty.Variant) col.Vec<StoredShortcut> {
+    var found = col.NewVec<StoredShortcut>()
+    if !value.Is(storedType()) { return found }
+    var index = 0
+    while index < value.Len() {
+        const entry = value.At(index)
+        index += 1
+        found.Push(StoredShortcut {
+            AppId = entry.At(0).Text() Id = entry.At(1).Text() Description = entry.At(2).Text() Accelerator = entry.At(3).Text()
+        })
+    }
+    found
+}
+
+/// Writes shortcuts for the settings.
+fn SerializeShortcuts(shortcuts col.Vec<StoredShortcut>) sinty.Variant {
+    var list = sinty.NewVariantBuilder(storedType())
+    shortcuts.Each(fn(index i32, shortcut StoredShortcut) void capture(&list) {
+        discard index
+        var entry = sinty.NewVariantBuilder("r")
+        entry.Add(sinty.VariantText(shortcut.AppId))
+        entry.Add(sinty.VariantText(shortcut.Id))
+        entry.Add(sinty.VariantText(shortcut.Description))
+        entry.Add(sinty.VariantText(shortcut.Accelerator))
+        list.Add(entry.End())
+    })
+    list.End()
+}

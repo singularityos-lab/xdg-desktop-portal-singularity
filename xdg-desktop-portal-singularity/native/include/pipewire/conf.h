@@ -5,9 +5,9 @@
 #ifndef PIPEWIRE_CONF_H
 #define PIPEWIRE_CONF_H
 
-#include <spa/utils/json-core.h>
+#include "../spa/utils/json-core.h"
 
-#include <pipewire/context.h>
+#include "context.h"
 
 /** \defgroup pw_conf Configuration
  * Loading/saving properties from/to configuration files.

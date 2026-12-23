@@ -5,7 +5,7 @@
 #ifndef PIPEWIRE_PROXY_H
 #define PIPEWIRE_PROXY_H
 
-#include <spa/utils/hook.h>
+#include "../spa/utils/hook.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -87,7 +87,7 @@ extern "C" {
  */
 struct pw_proxy;
 
-#include <pipewire/protocol.h>
+#include "protocol.h"
 
 /** Proxy events, use \ref pw_proxy_add_listener */
 struct pw_proxy_events {

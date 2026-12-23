@@ -5,7 +5,7 @@
 #ifndef SPA_VIDEO_MJPG_H
 #define SPA_VIDEO_MJPG_H
 
-#include <spa/param/format.h>
+#include "../format.h"
 
 #ifdef __cplusplus
 extern "C" {

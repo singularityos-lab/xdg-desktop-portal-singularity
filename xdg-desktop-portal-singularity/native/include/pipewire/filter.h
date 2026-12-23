@@ -25,14 +25,14 @@ extern "C" {
  */
 struct pw_filter;
 
-#include <spa/buffer/buffer.h>
-#include <spa/node/io.h>
-#include <spa/param/param.h>
-#include <spa/pod/command.h>
-#include <spa/pod/event.h>
+#include "../spa/buffer/buffer.h"
+#include "../spa/node/io.h"
+#include "../spa/param/param.h"
+#include "../spa/pod/command.h"
+#include "../spa/pod/event.h"
 
-#include <pipewire/core.h>
-#include <pipewire/stream.h>
+#include "core.h"
+#include "stream.h"
 
 /** \enum pw_filter_state The state of a filter  */
 enum pw_filter_state {

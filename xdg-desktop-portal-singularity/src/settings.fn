@@ -1,0 +1,377 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sit.gio
+import std.text
+import texts
+
+fn settingsInterface() String { "org.freedesktop.impl.portal.Settings" }
+
+fn appearanceSpace() String { "org.freedesktop.appearance" }
+
+fn interfaceSpace() String { "org.gnome.desktop.interface" }
+
+fn windowsSpace() String { "org.gnome.desktop.wm.preferences" }
+
+fn accessSpace() String { "org.gnome.desktop.a11y.interface" }
+
+fn desktopSpace() String { "dev.sinty.desktop" }
+
+fn settingsXml() String {
+    interfaceXml(
+        settingsInterface(),
+        methodXml("ReadAll", inArgument("as", "namespaces") + outArgument("a{sa{sv}}", "value")) +
+            methodXml("Read", inArgument("s", "namespace") + inArgument("s", "key") + outArgument("v", "value")) +
+            "<signal name='SettingChanged'><arg name='namespace' type='s'/><arg name='key' type='s'/><arg name='value' type='v'/></signal>" +
+            versionXml()
+    )
+}
+
+fn listed(names [String]) texts.List {
+    var list = texts.NewList()
+    for name in names { list.Append(text.Copy(name)) }
+    list
+}
+
+/// The keys of the GNOME interface settings that are passed on as they are; color-scheme and accent-color are worked out here.
+fn interfaceKeys() texts.List {
+    listed([
+        "gtk-theme", "icon-theme", "cursor-theme", "font-name", "monospace-font-name", "document-font-name", "font-antialiasing",
+        "font-hinting", "font-rgba-order", "font-rendering", "text-scaling-factor", "scaling-factor", "gtk-im-module", "enable-animations",
+        "cursor-size", "cursor-blink", "cursor-blink-time", "cursor-blink-timeout", "overlay-scrolling"
+    ])
+}
+
+fn extraSpaces() texts.List { listed([accessSpace(), "org.gnome.desktop.peripherals.mouse", desktopSpace()]) }
+
+/// The keys of the other settings that are passed on.
+fn extraKeys(space String) texts.List {
+    if space == accessSpace() { return listed(["high-contrast", "show-status-shapes"]) }
+    if space == "org.gnome.desktop.peripherals.mouse" { return listed(["double-click"]) }
+    if space != desktopSpace() { return texts.NewList() }
+    listed([
+        "theme-mode", "theme-adaptive", "theme-adaptive-from", "theme-adaptive-to", "night-light-enabled", "night-light-adaptive",
+        "night-light-adaptive-from", "night-light-adaptive-to", "night-light-dark-theme", "night-light-schedule", "night-light-sun-from",
+        "night-light-sun-to", "accent-color", "custom-accent-color", "singularity-theme", "icon-theme", "high-contrast", "large-text",
+        "window-transparency", "glass-tint", "card-transparency", "shell-accent-tint", "interface-density"
+    ])
+}
+
+/// Tells whether a requested namespace covers another one; a star at the end stands for anything.
+fn NamespaceMatches(pattern String, target String) bool {
+    if pattern == target { return true }
+    text.EndsWith(pattern, "*") && text.StartsWith(target, texts.Slice(pattern, 0, text.ByteLen(pattern) - 1))
+}
+
+fn namespaceWanted(requested texts.List, target String) bool {
+    if requested.Len() == 0 { return true }
+    var index = 0
+    while index < requested.Len() {
+        const pattern = requested.At(index)
+        if pattern == "" || pattern == "*" || NamespaceMatches(pattern, target) { return true }
+        index += 1
+    }
+    false
+}
+
+fn isColor(value String) bool { text.StartsWith(value, "#") && text.ByteLen(value) >= 7 }
+
+/// Returns the color of a named accent.
+fn AccentColor(name String) String {
+    if name == "teal" { return "#2190a4" }
+    if name == "green" { return "#3a944a" }
+    if name == "yellow" { return "#e5a50a" }
+    if name == "orange" { return "#e66100" }
+    if name == "red" { return "#e01b24" }
+    if name == "pink" { return "#d56199" }
+    if name == "purple" { return "#9141ac" }
+    if name == "slate" { return "#787878" }
+    "#3584e4"
+}
+
+fn hexNibble(code u64) i32 {
+    var value i64 = 0
+    const wide = i64.From(code) else { 0 }
+    if wide >= 48 && wide <= 57 { value = wide - 48 }
+    if wide >= 97 && wide <= 102 { value = wide - 87 }
+    if wide >= 65 && wide <= 70 { value = wide - 55 }
+    const small = i32.From(value) else { 0 }
+    small
+}
+
+fn channelOf(color String, at u64) i32 { hexNibble(texts.ByteAt(color, at)) * 16 + hexNibble(texts.ByteAt(color, at + 1)) }
+
+/// Returns the named accent that looks most like a color.
+fn NearestAccent(color String) String {
+    if !isColor(color) { return "blue" }
+    var best = "blue"
+    var nearest = 2147483647
+    const names = ["blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "slate"]
+    for name in names {
+        const other = AccentColor(name)
+        const red = channelOf(color, 1) - channelOf(other, 1)
+        const green = channelOf(color, 3) - channelOf(other, 3)
+        const blue = channelOf(color, 5) - channelOf(other, 5)
+        const distance = red * red + green * green + blue * blue
+        if distance < nearest {
+            nearest = distance
+            best = text.Copy(name)
+        }
+    }
+    best
+}
+
+fn optionalSettings(space String) Option<gio.Settings> {
+    if gio.SchemaInstalled(space) { .Some(gio.NewSettings(space)) } else { .None }
+}
+
+/// Tells applications how the desktop looks: tone, accent color, fonts, icons and window buttons.
+struct SettingsPortal {
+    bus sinty.Bus
+    desktop gio.Settings
+    look Option<gio.Settings>
+    windows Option<gio.Settings>
+    extra cells.Cell<col.Map<gio.Settings>>
+
+    fn Clone(self) SettingsPortal {
+        SettingsPortal {
+            bus = self.bus.Share() desktop = self.desktop.Share() look = shareSettings(self.look) windows = shareSettings(self.windows)
+            extra = self.extra.Clone()
+        }
+    }
+
+    fn extraOf(self, space String) Option<gio.Settings> {
+        cells.Read(self.extra, fn(all col.Map<gio.Settings>) Option<gio.Settings> capture(space) {
+            var found Option<gio.Settings> = .None
+            discard all.Visit(space, fn(settings gio.Settings) void capture(&found) { found = .Some(settings.Share()) })
+            found
+        })
+    }
+
+    /// Returns the value of a key of the other settings, when it is passed on.
+    fn extraValue(self, space String, key String) Option<sinty.Variant> {
+        if !extraKeys(space).Contains(key) { return .None }
+        const settings = self.extraOf(space) else { return .None }
+        sinty.SettingsValue(settings, key)
+    }
+
+    fn contrast(self) u32 {
+        const value = self.extraValue(accessSpace(), "high-contrast") else { return 0 }
+        if value.Bool() { 1 } else { 0 }
+    }
+
+    fn colorScheme(self) u32 { if sinty.ThemeAppDark() { 1 } else { 2 } }
+
+    fn gnomeColorScheme(self) String { if sinty.ThemeAppDark() { "prefer-dark" } else { "default" } }
+
+    /// Returns the color of the accent; the desktop keeps the one of the wallpaper or of the user in a key of its own.
+    fn accentHex(self) String {
+        const chosen = self.desktop.GetString("accent-color")
+        if isColor(chosen) { return chosen }
+        if chosen == "custom" || chosen == "wallpaper" {
+            const custom = self.desktop.GetString("custom-accent-color")
+            return if isColor(custom) { custom } else { "#3584e4" }
+        }
+        AccentColor(chosen)
+    }
+
+    fn accentName(self) String {
+        const chosen = self.desktop.GetString("accent-color")
+        if chosen == "wallpaper" || chosen == "custom" || text.StartsWith(chosen, "#") { return NearestAccent(self.accentHex()) }
+        chosen
+    }
+
+    fn accentValue(self) sinty.Variant {
+        const color = self.accentHex()
+        sinty.VariantTuple3(
+            sinty.VariantDouble(f64.From(channelOf(color, 1)) / 255.0), sinty.VariantDouble(f64.From(channelOf(color, 3)) / 255.0),
+            sinty.VariantDouble(f64.From(channelOf(color, 5)) / 255.0)
+        )
+    }
+
+    fn buttonLayout(self) Option<String> {
+        const settings = self.windows else { return .None }
+        if !gio.SchemaHasKey(windowsSpace(), "button-layout") { return .None }
+        .Some(settings.GetString("button-layout"))
+    }
+
+    fn emit(self, space String, key String, value sinty.Variant) void {
+        self.bus.Emit(
+            portalPath(), settingsInterface(), "SettingChanged",
+            sinty.VariantTuple3(sinty.VariantText(space), sinty.VariantText(key), sinty.VariantBoxed(value))
+        )
+    }
+
+    fn lookChanged(self, key String) void {
+        if !interfaceKeys().Contains(key) { return }
+        const settings = self.look else { return }
+        const value = sinty.SettingsValue(settings, key) else { return }
+        self.emit(interfaceSpace(), key, value)
+    }
+
+    fn windowsChanged(self) void {
+        const layout = self.buttonLayout() else { return }
+        self.emit(windowsSpace(), "button-layout", sinty.VariantText(layout))
+    }
+
+    fn extraChanged(self, space String, key String) void {
+        const value = self.extraValue(space, key) else { return }
+        self.emit(space, key, value)
+        if space == accessSpace() && key == "high-contrast" {
+            self.emit(appearanceSpace(), "contrast", sinty.VariantUint32(self.contrast()))
+        }
+    }
+
+    fn toneChanged(self) void {
+        self.emit(appearanceSpace(), "color-scheme", sinty.VariantUint32(self.colorScheme()))
+        self.emit(interfaceSpace(), "color-scheme", sinty.VariantText(self.gnomeColorScheme()))
+    }
+
+    fn accentChanged(self, key String) void {
+        if key != "accent-color" && key != "custom-accent-color" { return }
+        self.emit(appearanceSpace(), "accent-color", self.accentValue())
+        self.emit(interfaceSpace(), "accent-color", sinty.VariantText(self.accentName()))
+    }
+
+    fn addKeys(self, &entries sinty.VariantBuilder, settings gio.Settings, keys texts.List) void {
+        var index = 0
+        while index < keys.Len() {
+            const key = keys.At(index)
+            index += 1
+            const value = sinty.SettingsValue(settings, key) else { continue }
+            entries.AddEntry(key, value)
+        }
+    }
+
+    /// Returns the values of the requested namespaces.
+    fn ReadAll(self, requested texts.List) sinty.Variant {
+        var spaces = sinty.NewVariantBuilder("a{sa{sv}}")
+        if namespaceWanted(requested, appearanceSpace()) {
+            var entries = sinty.NewVariantBuilder("a{sv}")
+            entries.AddEntry("color-scheme", sinty.VariantUint32(self.colorScheme()))
+            entries.AddEntry("accent-color", self.accentValue())
+            entries.AddEntry("contrast", sinty.VariantUint32(self.contrast()))
+            spaces.AddPlainEntry(appearanceSpace(), entries.End())
+        }
+        if namespaceWanted(requested, interfaceSpace()) {
+            var entries = sinty.NewVariantBuilder("a{sv}")
+            entries.AddEntry("color-scheme", sinty.VariantText(self.gnomeColorScheme()))
+            entries.AddEntry("accent-color", sinty.VariantText(self.accentName()))
+            match self.look {
+                Some(settings): self.addKeys(&entries, settings, interfaceKeys())
+                None: {}
+            }
+            spaces.AddPlainEntry(interfaceSpace(), entries.End())
+        }
+        if namespaceWanted(requested, windowsSpace()) {
+            match self.buttonLayout() {
+                Some(layout): spaces.AddPlainEntry(windowsSpace(), oneResult("button-layout", sinty.VariantText(layout)))
+                None: {}
+            }
+        }
+        const others = extraSpaces()
+        var index = 0
+        while index < others.Len() {
+            const space = others.At(index)
+            index += 1
+            if !namespaceWanted(requested, space) continue
+            const settings = self.extraOf(space) else { continue }
+            var entries = sinty.NewVariantBuilder("a{sv}")
+            self.addKeys(&entries, settings, extraKeys(space))
+            spaces.AddPlainEntry(space, entries.End())
+        }
+        spaces.End()
+    }
+
+    /// Returns one value, or nothing when it is not known.
+    fn Read(self, space String, key String) Option<sinty.Variant> {
+        if space == appearanceSpace() {
+            if key == "color-scheme" { return .Some(sinty.VariantUint32(self.colorScheme())) }
+            if key == "contrast" { return .Some(sinty.VariantUint32(self.contrast())) }
+            if key == "accent-color" { return .Some(self.accentValue()) }
+            return .None
+        }
+        if space == interfaceSpace() {
+            if key == "color-scheme" { return .Some(sinty.VariantText(self.gnomeColorScheme())) }
+            if key == "accent-color" { return .Some(sinty.VariantText(self.accentName())) }
+            if !interfaceKeys().Contains(key) { return .None }
+            const settings = self.look else { return .None }
+            return sinty.SettingsValue(settings, key)
+        }
+        if space == windowsSpace() {
+            if key != "button-layout" { return .None }
+            const layout = self.buttonLayout() else { return .None }
+            return .Some(sinty.VariantText(layout))
+        }
+        self.extraValue(space, key)
+    }
+
+    fn follow(self) void {
+        const accent = self.Clone()
+        discard self.desktop.OnChanged("", fn(key String) void capture($accent) { accent.accentChanged(key) })
+        const tone = self.Clone()
+        discard sinty.ConnectThemeModeChanged(fn() void capture($tone) { tone.toneChanged() })
+        match self.look {
+            Some(settings): {
+                const look = self.Clone()
+                discard settings.OnChanged("", fn(key String) void capture($look) { look.lookChanged(key) })
+            }
+            None: {}
+        }
+        match self.windows {
+            Some(settings): {
+                const windows = self.Clone()
+                discard settings.OnChanged("button-layout", fn(key String) void capture($windows) {
+                    discard key
+                    windows.windowsChanged()
+                })
+            }
+            None: {}
+        }
+        const others = extraSpaces()
+        var index = 0
+        while index < others.Len() {
+            const space = others.At(index)
+            index += 1
+            const settings = self.extraOf(space) else { continue }
+            const extra = self.Clone()
+            discard settings.OnChanged("", fn(key String) void capture($extra, $space) { extra.extraChanged(space, key) })
+        }
+        discard self.ReadAll(texts.NewList())
+    }
+
+    fn Register(self) void {
+        const owner = self.Clone()
+        discard serve(self.bus, portalPath(), settingsXml(), settingsInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) {
+            if answerProperties(call, parameters, versionOf(2)) { return }
+            if call.Method == "ReadAll" {
+                call.Return(sinty.VariantTuple1(owner.ReadAll(parameters.At(0).Strings())))
+                return
+            }
+            match owner.Read(parameters.At(0).Text(), parameters.At(1).Text()) {
+                Some(value): call.Return(sinty.VariantTuple1(sinty.VariantBoxed(value)))
+                None: call.Fail("org.gtk.GDBus.UnmappedGError.Quark._XDGDesktopPortal.Code2", "Setting not found")
+            }
+        })
+    }
+}
+
+fn NewSettingsPortal(bus sinty.Bus) SettingsPortal {
+    var extra = col.NewMap<gio.Settings>()
+    const spaces = extraSpaces()
+    var index = 0
+    while index < spaces.Len() {
+        const space = spaces.At(index)
+        index += 1
+        const settings = optionalSettings(space) else { continue }
+        extra.Set(space, settings)
+    }
+    const made = SettingsPortal {
+        bus = bus.Share() desktop = gio.NewSettings(desktopSpace()) look = optionalSettings(interfaceSpace())
+        windows = optionalSettings(windowsSpace()) extra = cells.NewCell(extra)
+    }
+    made.follow()
+    made
+}

@@ -7,9 +7,9 @@
 
 #include <stdarg.h>
 
-#include <spa/utils/hook.h>
-#include <spa/pod/body.h>
-#include <spa/pod/vararg.h>
+#include "../utils/hook.h"
+#include "body.h"
+#include "vararg.h"
 
 #ifdef __cplusplus
 extern "C" {

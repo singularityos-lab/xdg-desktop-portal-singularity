@@ -1,0 +1,259 @@
+package main
+
+import sinty
+import sinty.collections as col
+import sinty.fibers
+import sit
+import sit.gio
+import std.text
+import texts
+
+fn chooserInterface() String { "org.freedesktop.impl.portal.AppChooser" }
+
+fn chooserXml() String {
+    const people = inArgument("o", "handle") + inArgument("s", "app_id") + inArgument("s", "parent_window")
+    interfaceXml(
+        chooserInterface(),
+        methodXml("ChooseApplication", people + inArgument("as", "choices") + inArgument("a{sv}", "options") + responseArguments()) +
+            openerXml() + methodXml("UpdateChoices", inArgument("o", "handle") + inArgument("as", "choices"))
+    )
+}
+
+/// Describes the two methods that open a file or an address, which two interfaces have.
+fn openerXml() String {
+    const people = inArgument("o", "handle") + inArgument("s", "app_id") + inArgument("s", "parent_window")
+    methodXml(
+        "OpenFile", people + inArgument("s", "title") + inArgument("h", "fd") + inArgument("a{sv}", "options") + responseArguments()
+    ) + methodXml("OpenUri", people + inArgument("s", "uri") + inArgument("a{sv}", "options") + responseArguments())
+}
+
+/// An application in the list.
+struct appChoice {
+    id String
+    name String
+    icon Option<gio.Icon>
+}
+
+fn withoutSuffix(id String) String {
+    if text.EndsWith(id, ".desktop") { texts.Slice(id, 0, text.ByteLen(id) - 8) } else { text.Copy(id) }
+}
+
+/// Finds an installed application by its id, with or without the end of its file name.
+fn installedApp(id String) Option<gio.AppInfo> {
+    const apps = gio.AppInfoGetAll()
+    var found Option<gio.AppInfo> = .None
+    var index = 0
+    while index < apps.Len() && found.IsNone() {
+        apps.Visit(index, fn(app gio.AppInfo) void capture(id, &found) {
+            const known = app.GetId() else { return }
+            if known == id || known == id + ".desktop" { found = .Some(app.Clone()) }
+        })
+        index += 1
+    }
+    found
+}
+
+/// Finds an installed application, or makes one from the id as if it was a command.
+fn appOrCommand(id String) Option<gio.AppInfo> {
+    match installedApp(id) {
+        Some(app): .Some(app)
+        None: {
+            const made = gio.AppInfoCreateFromCommandline(id, .None, 0) else { return .None }
+            .Some(made)
+        }
+    }
+}
+
+/// Makes the box the dialogs of the portal have: a large icon and a title in the middle.
+fn portalDialogBox(icon String, title String) sit.Box {
+    const box = sit.NewBox(.Vertical, 16)
+    box.SetMarginTop(28)
+    box.SetMarginBottom(24)
+    box.SetMarginStart(24)
+    box.SetMarginEnd(24)
+    const image = sit.NewImageFromIconName(icon)
+    image.SetPixelSize(48)
+    image.AddCssClass("dim-label")
+    box.Append(image)
+    const heading = sit.NewLabel(title)
+    heading.AddCssClass("title-2")
+    box.Append(heading)
+    box
+}
+
+fn appRow(choice appChoice) sit.ListBoxRow {
+    const content = sit.NewBox(.Horizontal, 12)
+    content.SetMarginTop(8)
+    content.SetMarginBottom(8)
+    content.SetMarginStart(12)
+    content.SetMarginEnd(12)
+    const image = match choice.icon {
+        Some(icon): sit.NewImageFromGicon(icon.Clone())
+        None: sit.NewImageFromIconName("application-x-executable")
+    }
+    image.SetPixelSize(32)
+    content.Append(image)
+    const name = sit.NewLabel(choice.name)
+    name.SetHexpand(true)
+    name.SetXalign(0.0)
+    content.Append(name)
+    const row = sit.NewListBoxRow()
+    row.SetChild(content)
+    row
+}
+
+/// Shows the applications in a dialog and waits for the choice of the user.
+fn pickApplication(heading String, choices col.Vec<appChoice>, cancelMargin i32) Option<String> {
+    const chosen = fibers.Await<i32>(fn(answer fibers.Answer<i32>) void capture(heading, choices, cancelMargin) {
+        const dialog = sinty.NewShellDialog(.None)
+        dialog.Window.AddCssClass("run-dialog")
+        const box = sit.NewBox(.Vertical, 16)
+        box.SetMarginTop(28)
+        box.SetMarginBottom(24)
+        box.SetMarginStart(24)
+        box.SetMarginEnd(24)
+        const image = sit.NewImageFromIconName("application-x-executable-symbolic")
+        image.SetPixelSize(48)
+        image.AddCssClass("dim-label")
+        box.Append(image)
+        const title = sit.NewLabel(heading)
+        title.AddCssClass("title-2")
+        title.SetWrap(true)
+        title.SetJustify(.Center)
+        box.Append(title)
+
+        const scroll = sit.NewScrolledWindow()
+        scroll.SetPolicy(.Never, .Automatic)
+        scroll.SetMinContentHeight(200)
+        scroll.SetMaxContentHeight(400)
+        const list = sit.NewListBox()
+        list.SetSelectionMode(.None)
+        list.AddCssClass("boxed-list")
+        choices.Each(fn(index i32, choice appChoice) void capture(list) {
+            discard index
+            list.Append(appRow(choice))
+        })
+        const picking = answer.Clone()
+        discard list.OnRowActivated(fn(row sit.ListBoxRow) void capture($picking, dialog) {
+            picking.Give(row.GetIndex())
+            dialog.CloseDialog()
+        })
+        scroll.SetChild(list)
+        box.Append(scroll)
+
+        const cancel = sit.NewButtonWithLabel(tr("Cancel"))
+        cancel.SetHalign(.Center)
+        cancel.SetSizeRequest(120, -1)
+        cancel.SetMarginTop(cancelMargin)
+        const cancelling = answer.Clone()
+        discard cancel.OnClicked(fn() void capture($cancelling, dialog) {
+            cancelling.Give(-1)
+            dialog.CloseDialog()
+        })
+        box.Append(cancel)
+
+        dialog.ContentBox().Append(box)
+        const hiding = answer.Clone()
+        discard dialog.Window.OnUnmap(fn() void capture($hiding) { hiding.Give(-1) })
+        dialog.OpenDialog()
+    })
+    if chosen < 0 || chosen >= choices.Len() { return .None }
+    var id = ""
+    choices.Visit(chosen, fn(choice appChoice) void capture(&id) { id = text.Copy(choice.id) })
+    .Some(id)
+}
+
+/// Lets the user choose what opens an address, when more than one application can.
+fn ChooseOpener(uri String, heading String) Option<String> {
+    const path = gio.FileUriPath(uri) else { return .None }
+    const content = gio.FileQueryContentInfo(path) else { return .None }
+    const kind = content.Content else { return .None }
+    var ids = texts.NewList()
+    gio.AppInfoGetAllForType(kind).Each(fn(index i32, app gio.AppInfo) void capture(&ids) {
+        discard index
+        const id = app.GetId() else { "" }
+        ids.Append(id)
+    })
+    if ids.Len() == 0 { return .None }
+    if ids.Len() == 1 { return .Some(ids.At(0)) }
+
+    var choices = col.NewVec<appChoice>()
+    var index = 0
+    while index < ids.Len() {
+        const id = ids.At(index)
+        index += 1
+        const name = match appOrCommand(id) {
+            Some(app): app.GetDisplayName()
+            None: text.Copy(id)
+        }
+        const icon = match appOrCommand(id) {
+            Some(app): app.GetIcon()
+            None: .None
+        }
+        choices.Push(appChoice { id = id name = name icon = icon })
+    }
+    pickApplication(heading, choices, 0)
+}
+
+/// Opens an address with an application.
+fn openWith(portalName String, id String, uri String) void {
+    const app = appOrCommand(id) else {
+        warn(portalName + ": failed to launch app " + id)
+        return
+    }
+    var uris = col.NewVec<String>()
+    uris.Push(text.Copy(uri))
+    match app.LaunchUris(uris, gio.NewAppLaunchContext()) {
+        Ok: {}
+        Err(problem): warn(portalName + ": failed to launch app " + id + ": " + problem.Message)
+    }
+}
+
+/// Lets the user open an address with an application of their choice.
+fn chooseAndOpen(portalName String, uri String, heading String) u32 {
+    const id = ChooseOpener(uri, heading) else { return 1 }
+    openWith(portalName, id, uri)
+    0
+}
+
+/// Answers the calls of the two methods that open a file or an address.
+fn answerOpener(portalName String, call sinty.Invocation, parameters sinty.Variant, file Option<String>) void {
+    if call.Method == "OpenUri" {
+        answered(chooseAndOpen(portalName, parameters.At(3).Text(), "Open Link")).Give(call)
+        return
+    }
+    const path = file else {
+        warn(portalName + ": OpenFile failed: the file has no path")
+        answered(2).Give(call)
+        return
+    }
+    const title = parameters.At(3).Text()
+    answered(chooseAndOpen(portalName, fileUri(path), if title != "" { title } else { "Open File" })).Give(call)
+}
+
+/// Lets the user choose one of the applications the frontend offers.
+fn chooseApplication(choices texts.List, options sinty.Variant) PortalAnswer {
+    if choices.Len() == 0 { return answered(1) }
+    if choices.Len() == 1 { return answeredWith(0, oneResult("choice", sinty.VariantText(withoutSuffix(choices.At(0))))) }
+    var listed = col.NewVec<appChoice>()
+    var index = 0
+    while index < choices.Len() {
+        const id = choices.At(index)
+        index += 1
+        const name = match gio.NewDesktopAppInfo(withoutSuffix(id) + ".desktop") {
+            Some(app): app.GetDisplayName()
+            None: text.Copy(id)
+        }
+        const icon = match gio.NewDesktopAppInfo(withoutSuffix(id) + ".desktop") {
+            Some(app): app.GetIcon()
+            None: .None
+        }
+        listed.Push(appChoice { id = withoutSuffix(id) name = name icon = icon })
+    }
+    const chosen = pickApplication(options.LookupText("heading", "Choose Application"), listed, 4) else { return answered(1) }
+    answeredWith(0, oneResult("choice", sinty.VariantText(chosen)))
+}
+
+fn registerAppChooserPortal(bus sinty.Bus) void {
+    serveOpener(bus, chooserXml(), chooserInterface(), "AppChooserPortal")
+}

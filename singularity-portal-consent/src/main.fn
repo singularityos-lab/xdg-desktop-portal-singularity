@@ -1,0 +1,22 @@
+package main
+
+import singularity.portal
+import sinty.i18n
+import sit
+
+/// Asks the question written to its input and prints the answer.
+fn main(args [String]) i32 {
+    i18n.SetLocale("xdg-desktop-portal-singularity", i18n.ProgramLocaleDirectory())
+    const request = portal.DecodeConsentRequest(portal.ReadQuestion()) else {
+        portal.WriteLine(2, "singularity-portal-consent: malformed request")
+        return 2
+    }
+    portal.RunQuestion("dev.sinty.portal.consent", args, fn(app sit.Application) void capture($request) {
+        const dialog = NewConsentDialog(app, request, fn(result portal.ConsentResult) void capture(app) {
+            portal.WriteLine(1, portal.EncodeConsentResult(result))
+            app.Release()
+            app.Quit()
+        })
+        dialog.OpenDialog()
+    })
+}

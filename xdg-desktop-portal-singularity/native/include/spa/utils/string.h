@@ -12,7 +12,7 @@
 #include <locale.h>
 #include <sys/types.h>
 
-#include <spa/utils/defs.h>
+#include "defs.h"
 
 #ifdef __cplusplus
 extern "C" {

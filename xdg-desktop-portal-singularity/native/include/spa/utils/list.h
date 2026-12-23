@@ -5,7 +5,7 @@
 #ifndef SPA_LIST_H
 #define SPA_LIST_H
 
-#include <spa/utils/defs.h>
+#include "defs.h"
 
 #ifdef __cplusplus
 extern "C" {

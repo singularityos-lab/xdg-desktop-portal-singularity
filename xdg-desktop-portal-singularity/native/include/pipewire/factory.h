@@ -8,10 +8,10 @@
 #include <stdarg.h>
 #include <errno.h>
 
-#include <spa/utils/defs.h>
-#include <spa/utils/hook.h>
+#include "../spa/utils/defs.h"
+#include "../spa/utils/hook.h"
 
-#include <pipewire/proxy.h>
+#include "proxy.h"
 
 #ifdef __cplusplus
 extern "C" {

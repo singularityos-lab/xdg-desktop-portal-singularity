@@ -5,7 +5,7 @@
 #ifndef SPA_PARAM_FORMAT_H
 #define SPA_PARAM_FORMAT_H
 
-#include <spa/param/param.h>
+#include "param.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -1,0 +1,437 @@
+package main
+
+import singularity.portal
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sit.gio
+import std.format
+import std.text
+import texts
+
+fn remoteInterface() String { "org.freedesktop.impl.portal.RemoteDesktop" }
+
+fn remoteSessionsInterface() String { "dev.sinty.portal.RemoteSessions" }
+
+fn deviceKeyboard() u32 { 1 }
+
+fn devicePointer() u32 { 2 }
+
+fn knownDevices() u32 { 3 }
+
+fn remoteXml() String {
+    const session = inArgument("o", "handle") + inArgument("o", "session_handle") + inArgument("s", "app_id")
+    const options = inArgument("a{sv}", "options")
+    const notify = inArgument("o", "session_handle") + options
+    const place = inArgument("d", "x") + inArgument("d", "y")
+    interfaceXml(
+        remoteInterface(),
+        methodXml("CreateSession", session + options + responseArguments()) + methodXml("SelectDevices", session + options + responseArguments()) +
+            methodXml("Start", session + inArgument("s", "parent_window") + options + responseArguments()) +
+            methodXml("NotifyPointerMotion", notify + inArgument("d", "dx") + inArgument("d", "dy")) +
+            methodXml("NotifyPointerMotionAbsolute", notify + inArgument("u", "stream") + place) +
+            methodXml("NotifyPointerButton", notify + inArgument("i", "button") + inArgument("u", "state")) +
+            methodXml("NotifyPointerAxis", notify + inArgument("d", "dx") + inArgument("d", "dy")) +
+            methodXml("NotifyPointerAxisDiscrete", notify + inArgument("u", "axis") + inArgument("i", "steps")) +
+            methodXml("NotifyKeyboardKeycode", notify + inArgument("i", "keycode") + inArgument("u", "state")) +
+            methodXml("NotifyKeyboardKeysym", notify + inArgument("i", "keysym") + inArgument("u", "state")) +
+            methodXml("NotifyTouchDown", notify + inArgument("u", "stream") + inArgument("u", "slot") + place) +
+            methodXml("NotifyTouchMotion", notify + inArgument("u", "stream") + inArgument("u", "slot") + place) +
+            methodXml("NotifyTouchUp", notify + inArgument("u", "slot")) +
+            "<property name='AvailableDeviceTypes' type='u' access='read'/>" + versionXml()
+    )
+}
+
+/// What is known of a session that lets another computer in.
+struct RemoteSession {
+    AppId String
+    Session PortalSession
+    Requested u32
+    Devices u32
+    ClipboardRequested bool
+    ClipboardEnabled bool
+    Started bool
+    StartedAt i64
+    Output Option<String>
+
+    fn Clone(self) RemoteSession {
+        RemoteSession {
+            AppId = text.Copy(self.AppId) Session = self.Session.Clone() Requested = self.Requested Devices = self.Devices
+            ClipboardRequested = self.ClipboardRequested ClipboardEnabled = self.ClipboardEnabled Started = self.Started
+            StartedAt = self.StartedAt Output = copyOutput(self.Output)
+        }
+    }
+}
+
+fn copyOutput(output Option<String>) Option<String> {
+    match output {
+        Some(name): .Some(text.Copy(name))
+        None: .None
+    }
+}
+
+/// Lets applications control this computer when the user allows it.
+struct RemoteDesktopPortal {
+    bus sinty.Bus
+    screencast Option<ScreenCastPortal>
+    consent portal.ConsentRunner
+    input RemoteInput
+    sessions cells.Cell<col.Map<RemoteSession>>
+    changed cells.Signal0
+    ended cells.Signal<String>
+
+    fn Clone(self) RemoteDesktopPortal {
+        RemoteDesktopPortal {
+            bus = self.bus.Share() screencast = shareScreencast(self.screencast) consent = self.consent.Clone() input = self.input.Clone()
+            sessions = self.sessions.Clone() changed = self.changed.Clone() ended = self.ended.Clone()
+        }
+    }
+
+    fn Lookup(self, handle String) Option<RemoteSession> {
+        cells.Read(self.sessions, fn(all col.Map<RemoteSession>) Option<RemoteSession> capture(handle) { col.Get<RemoteSession>(all, handle) })
+    }
+
+    fn change(self, handle String, apply fn(&RemoteSession) void) void {
+        self.sessions.Edit(fn(&all col.Map<RemoteSession>) void capture(handle, apply) { discard all.Edit(handle, apply) })
+    }
+
+    /// Notes that the application wants the clipboard; false when the session is not there or already runs.
+    fn RequestClipboard(self, handle String) bool {
+        const session = self.Lookup(handle) else { return false }
+        if session.Started { return false }
+        self.change(handle, fn(&state RemoteSession) void { state.ClipboardRequested = true })
+        true
+    }
+
+    fn CreateSession(self, handle String, appId String) PortalAnswer {
+        if self.Lookup(handle).IsSome() { return answered(2) }
+        const session = NewPortalSession(self.bus, handle, appId)
+        const ending = self.Clone()
+        const path = text.Copy(handle)
+        session.OnEnded(fn() void capture($ending, $path) { ending.CloseSession(path, false) })
+        match self.screencast {
+            Some(screencast): {
+                const losing = self.Clone()
+                const lost = text.Copy(handle)
+                screencast.AdoptSession(handle, fn() void capture($losing, $lost) { losing.CloseSession(lost, true) })
+            }
+            None: {}
+        }
+        self.sessions.Edit(fn(&all col.Map<RemoteSession>) void capture(handle, appId, session) {
+            all.Set(handle, RemoteSession {
+                AppId = text.Copy(appId) Session = session.Clone() Requested = knownDevices() Devices = 0 ClipboardRequested = false
+                ClipboardEnabled = false Started = false StartedAt = 0 Output = .None
+            })
+        })
+        answeredWith(0, oneResult("session_id", sinty.VariantText(handle)))
+    }
+
+    fn SelectDevices(self, handle String, options sinty.Variant) u32 {
+        const session = self.Lookup(handle) else { return 2 }
+        if session.Started { return 2 }
+        const requested = numberOption(options, "types", knownDevices()) & knownDevices()
+        self.change(handle, fn(&state RemoteSession) void capture(requested) { state.Requested = requested })
+        0
+    }
+
+    fn Start(self, handle String, sessionHandle String, appId String) PortalAnswer {
+        const session = self.Lookup(sessionHandle) else { return answered(2) }
+        if session.Started { return answered(2) }
+        if !self.input.Available() {
+            warn("RemoteDesktopPortal: the compositor has no virtual input protocols")
+            return answered(2)
+        }
+        const asked = NewPortalRequest(.Some(self.bus.Share()), handle)
+        const consent = self.consent.Ask(RemoteConsentRequest(session), asked.Cancel)
+        asked.Unexport()
+        const known = self.Lookup(sessionHandle) else { return answered(1) }
+        if asked.Cancel.IsCancelled() { return answered(1) }
+        if !consent.Granted() { return answered(consent.Response) }
+
+        var allowed u32 = 0
+        if consent.HasSelected("pointer") { allowed = allowed | devicePointer() }
+        if consent.HasSelected("keyboard") { allowed = allowed | deviceKeyboard() }
+        const devices = allowed & known.Requested
+        const clipboard = known.ClipboardRequested && consent.HasSelected("clipboard")
+        var output Option<String> = .None
+        match self.screencast {
+            Some(screencast): { output = screencast.MonitorSource(sessionHandle) }
+            None: {}
+        }
+        const place = self.input.Place(copyOutput(output))
+        const started = gio.GetRealTime() / 1000000
+        self.change(sessionHandle, fn(&state RemoteSession) void capture(devices, clipboard, output) {
+            state.Devices = devices
+            state.ClipboardEnabled = clipboard
+            state.Output = copyOutput(output)
+        })
+
+        var results = sinty.NewVariantBuilder("a{sv}")
+        match self.screencast {
+            Some(screencast): {
+                if screencast.HasSources(sessionHandle) {
+                    const shown = screencast.Start(handle, sessionHandle, appId)
+                    if shown.Response != 0 { return answered(shown.Response) }
+                    match shown.Results.Lookup("streams") {
+                        Some(streams): results.AddEntry("streams", StreamsWithSize(streams, place))
+                        None: {}
+                    }
+                }
+            }
+            None: {}
+        }
+        self.change(sessionHandle, fn(&state RemoteSession) void capture(started) {
+            state.Started = true
+            state.StartedAt = started
+        })
+        results.AddEntry("devices", sinty.VariantUint32(devices))
+        results.AddEntry("clipboard_enabled", sinty.VariantBool(clipboard))
+        note(
+            "RemoteDesktopPortal: session " + sessionHandle + " of " + appId + " started (devices " + format.U32(devices) + ", clipboard " +
+                (if clipboard { "yes" } else { "no" }) + ")"
+        )
+        self.changed.Emit()
+        answeredWith(0, results.End())
+    }
+
+    /// Returns a running session that may use a device.
+    fn active(self, handle String, device u32) Option<RemoteSession> {
+        const session = self.Lookup(handle) else { return .None }
+        if !session.Started || (session.Devices & device) == 0 { return .None }
+        .Some(session)
+    }
+
+    fn notifyPointer(self, method String, session RemoteSession, parameters sinty.Variant) void {
+        if method == "NotifyPointerMotion" {
+            self.input.Act(.Motion(PointerStep { X = parameters.At(2).Double() Y = parameters.At(3).Double() }))
+            return
+        }
+        if method == "NotifyPointerMotionAbsolute" {
+            self.input.Act(.Place(ScreenPoint {
+                Output = copyOutput(session.Output) X = parameters.At(3).Double() Y = parameters.At(4).Double()
+            }))
+            return
+        }
+        if method == "NotifyPointerButton" {
+            const button = u32.From(parameters.At(2).Int32()) else { return }
+            if button > 0 { self.input.Act(.Button(KeyPress { Code = button Pressed = parameters.At(3).Uint32() != 0 })) }
+            return
+        }
+        if method == "NotifyPointerAxisDiscrete" {
+            self.input.Act(.AxisSteps(ScrollSteps { Axis = parameters.At(2).Uint32() Steps = parameters.At(3).Int32() }))
+            return
+        }
+        const dx = parameters.At(2).Double()
+        const dy = parameters.At(3).Double()
+        if dy != 0.0 { self.input.Act(.Axis(ScrollMove { Axis = 0 Value = dy })) }
+        if dx != 0.0 { self.input.Act(.Axis(ScrollMove { Axis = 1 Value = dx })) }
+    }
+
+    fn notify(self, call sinty.Invocation, parameters sinty.Variant) void {
+        const handle = parameters.At(0).Text()
+        if text.StartsWith(call.Method, "NotifyTouch") {
+            call.Fail("org.freedesktop.DBus.Error.NotSupported", "Touch input is not available")
+            return
+        }
+        if text.StartsWith(call.Method, "NotifyPointer") {
+            match self.active(handle, devicePointer()) {
+                Some(session): self.notifyPointer(call.Method, session, parameters)
+                None: {}
+            }
+            call.ReturnEmpty()
+            return
+        }
+        if self.active(handle, deviceKeyboard()).IsSome() {
+            const pressed = parameters.At(3).Uint32() != 0
+            const wide = i64.From(parameters.At(2).Int32())
+            if call.Method == "NotifyKeyboardKeysym" {
+                const keysym = u32.From(if wide < 0 { wide + 4294967296 } else { wide }) else { 0 }
+                self.input.Act(.Keysym(KeyPress { Code = keysym Pressed = pressed }))
+            }
+            if call.Method == "NotifyKeyboardKeycode" && wide >= 0 {
+                const keycode = u32.From(wide) else { 0 }
+                self.input.Act(.Keycode(KeyPress { Code = keycode Pressed = pressed }))
+            }
+        }
+        call.ReturnEmpty()
+    }
+
+    /// Lists the running sessions for the top bar.
+    fn DescribeSessions(self) col.Vec<sinty.Variant> {
+        var list = col.NewVec<sinty.Variant>()
+        cells.Read(self.sessions, fn(all col.Map<RemoteSession>) bool capture(&list) {
+            all.Each(fn(handle String, session RemoteSession) void capture(&list) {
+                if !session.Started { return }
+                var entry = sinty.NewVariantBuilder("a{sv}")
+                entry.AddEntry("handle", sinty.VariantText(handle))
+                entry.AddEntry("app_id", sinty.VariantText(session.AppId))
+                entry.AddEntry("name", sinty.VariantText(portal.PortalAppName(session.AppId)))
+                entry.AddEntry("devices", sinty.VariantUint32(session.Devices))
+                entry.AddEntry("clipboard", sinty.VariantBool(session.ClipboardEnabled))
+                entry.AddEntry("started", sinty.VariantInt64(session.StartedAt))
+                list.Push(entry.End())
+            })
+            true
+        })
+        list
+    }
+
+    fn CloseSession(self, handle String, notify bool) void {
+        const found = cells.Change(self.sessions, fn(&all col.Map<RemoteSession>) Option<RemoteSession> capture(handle) { all.Remove(handle) })
+        const session = found else { return }
+        self.input.Act(.ReleaseAll)
+        match self.screencast {
+            Some(screencast): screencast.CloseSession(handle)
+            None: {}
+        }
+        session.Session.End(notify)
+        self.ended.Emit(text.Copy(handle))
+        if session.Started {
+            note("RemoteDesktopPortal: session " + handle + " ended")
+            self.changed.Emit()
+        }
+    }
+
+    fn CloseAll(self) void {
+        var handles = texts.NewList()
+        cells.Read(self.sessions, fn(all col.Map<RemoteSession>) bool capture(&handles) {
+            var index = 0
+            while index < all.Len() {
+                handles.Append(all.KeyAt(index))
+                index += 1
+            }
+            true
+        })
+        var index = 0
+        while index < handles.Len() {
+            self.CloseSession(handles.At(index), true)
+            index += 1
+        }
+    }
+
+    fn answer(self, call sinty.Invocation, parameters sinty.Variant) void {
+        if call.Interface == "org.freedesktop.DBus.Properties" {
+            var values = sinty.NewVariantBuilder("a{sv}")
+            values.AddEntry("AvailableDeviceTypes", sinty.VariantUint32(knownDevices()))
+            values.AddEntry("version", sinty.VariantUint32(2))
+            discard answerProperties(call, parameters, values.End())
+            return
+        }
+        if text.StartsWith(call.Method, "Notify") {
+            self.notify(call, parameters)
+            return
+        }
+        const session = parameters.At(1).Text()
+        if call.Method == "CreateSession" {
+            self.CreateSession(session, parameters.At(2).Text()).Give(call)
+            return
+        }
+        if call.Method == "SelectDevices" {
+            answered(self.SelectDevices(session, parameters.At(3))).Give(call)
+            return
+        }
+        self.Start(parameters.At(0).Text(), session, parameters.At(2).Text()).Give(call)
+    }
+
+    fn answerMonitor(self, call sinty.Invocation, parameters sinty.Variant) void {
+        if call.Method == "ListSessions" {
+            var list = sinty.NewVariantBuilder("aa{sv}")
+            self.DescribeSessions().Each(fn(index i32, entry sinty.Variant) void capture(&list) {
+                discard index
+                list.Add(entry)
+            })
+            call.Return(sinty.VariantTuple1(list.End()))
+            return
+        }
+        if call.Method == "StopSession" { self.CloseSession(parameters.At(0).Text(), true) } else { self.CloseAll() }
+        call.ReturnEmpty()
+    }
+
+    fn Register(self) void {
+        const owner = self.Clone()
+        discard serve(self.bus, portalPath(), remoteXml(), remoteInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) {
+            owner.answer(call, parameters)
+        })
+        const monitorPath = "/dev/sinty/portal/RemoteSessions"
+        const xml = interfaceXml(
+            remoteSessionsInterface(),
+            methodXml("ListSessions", outArgument("aa{sv}", "result")) + methodXml("StopSession", inArgument("s", "handle")) +
+                methodXml("StopAll", "") + "<signal name='Changed'/>"
+        )
+        const announcer = self.bus.Share()
+        const path = text.Copy(monitorPath)
+        discard self.changed.Connect(fn() void capture($announcer, $path) {
+            announcer.Emit(path, remoteSessionsInterface(), "Changed", sinty.VariantTuple0())
+        })
+        const listing = self.Clone()
+        discard serve(self.bus, monitorPath, xml, remoteSessionsInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($listing) {
+            listing.answerMonitor(call, parameters)
+        })
+    }
+}
+
+fn shareScreencast(screencast Option<ScreenCastPortal>) Option<ScreenCastPortal> {
+    match screencast {
+        Some(held): .Some(held.Clone())
+        None: .None
+    }
+}
+
+/// Makes the question that lets an application control this computer.
+fn RemoteConsentRequest(session RemoteSession) portal.ConsentRequest {
+    var request = portal.NewConsentRequest()
+    const name = portal.PortalAppName(session.AppId)
+    request.Kind = "remote"
+    request.AppId = text.Copy(session.AppId)
+    request.Icon = if session.AppId != "" { text.Copy(session.AppId) } else { "preferences-desktop-remote-desktop" }
+    request.Title = if name != "" { gio.StrdupPrintf(tr("Let %s Control This Computer?"), [gio.PrintfS(name)]) } else {
+        tr("Let an App Control This Computer?")
+    }
+    request.AppName = name
+    request.Subtitle = tr("The app sees the screen and uses the mouse and keyboard.")
+    request.Body = tr("Stop it from the top bar.")
+    request.GrantLabel = tr("Allow")
+    request.DenyLabel = tr("Deny")
+    if (session.Requested & devicePointer()) != 0 {
+        request.AddItem(portal.NewConsentItem("pointer", tr("Mouse"), tr("Move the pointer and click")))
+    }
+    if (session.Requested & deviceKeyboard()) != 0 {
+        request.AddItem(portal.NewConsentItem("keyboard", tr("Keyboard"), tr("Type and press shortcuts")))
+    }
+    if session.ClipboardRequested {
+        request.AddItem(portal.NewConsentItem("clipboard", tr("Clipboard"), tr("Read and change what you copy")))
+    }
+    request
+}
+
+fn pairOf(first i32, second i32) sinty.Variant { sinty.VariantTuple2(sinty.VariantInt32(first), sinty.VariantInt32(second)) }
+
+/// Adds the size and the position of the screen to the streams that do not tell them.
+fn StreamsWithSize(streams sinty.Variant, place ScreenPlace) sinty.Variant {
+    var list = sinty.NewVariantBuilder("a(ua{sv})")
+    var index = 0
+    while index < streams.Len() {
+        const stream = streams.At(index)
+        index += 1
+        const known = stream.At(1)
+        var properties = sinty.NewVariantBuilder("a{sv}")
+        var entry = 0
+        while entry < known.Len() {
+            properties.AddEntry(known.At(entry).At(0).Text(), known.At(entry).At(1).Unboxed())
+            entry += 1
+        }
+        if known.Lookup("size").IsNone() && place.Width > 0 && place.Height > 0 { properties.AddEntry("size", pairOf(place.Width, place.Height)) }
+        if known.Lookup("position").IsNone() { properties.AddEntry("position", pairOf(place.X, place.Y)) }
+        list.Add(sinty.VariantTuple2(stream.At(0), properties.End()))
+    }
+    list.End()
+}
+
+fn NewRemoteDesktopPortal(
+    bus sinty.Bus, $screencast Option<ScreenCastPortal>, $consent portal.ConsentRunner, $input RemoteInput
+) RemoteDesktopPortal {
+    RemoteDesktopPortal {
+        bus = bus.Share() screencast = screencast consent = consent input = input sessions = cells.NewCell(col.NewMap<RemoteSession>())
+        changed = cells.NewSignal0() ended = cells.NewSignal<String>()
+    }
+}

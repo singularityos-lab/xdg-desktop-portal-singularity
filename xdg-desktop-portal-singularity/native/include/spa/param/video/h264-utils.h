@@ -5,9 +5,9 @@
 #ifndef SPA_VIDEO_H264_UTILS_H
 #define SPA_VIDEO_H264_UTILS_H
 
-#include <spa/pod/parser.h>
-#include <spa/pod/builder.h>
-#include <spa/param/video/h264.h>
+#include "../../pod/parser.h"
+#include "../../pod/builder.h"
+#include "h264.h"
 
 #ifdef __cplusplus
 extern "C" {

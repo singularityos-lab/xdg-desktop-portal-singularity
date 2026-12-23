@@ -1,0 +1,13 @@
+format foundation.package/v1
+name singularity-portal-consent
+version 0.1.0
+language 1
+fcs strict
+target linux
+source src
+dependency sit 1.0.0 path ../../libsinty-own/sit/foundation/sit
+dependency singularity.portal 0.1.0 path ../shared
+dependency sinty 0.1.62 path ../../libsinty-own/repo/sinty
+dependency sinty.i18n 0.1.6 path ../../libsinty-own/repo/i18n
+dependency sinty.cells 0.1.0 path ../../libsinty-own/repo/cells
+dependency sinty.collections ^0.1.1 registry foundation

@@ -7,7 +7,7 @@
 
 #include <string.h>
 
-#include <spa/utils/defs.h>
+#include "defs.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -6,12 +6,12 @@
 #define SPA_NODE_H
 
 #include <errno.h>
-#include <spa/utils/defs.h>
-#include <spa/utils/type.h>
-#include <spa/utils/hook.h>
-#include <spa/buffer/buffer.h>
-#include <spa/node/event.h>
-#include <spa/node/command.h>
+#include "../utils/defs.h"
+#include "../utils/type.h"
+#include "../utils/hook.h"
+#include "../buffer/buffer.h"
+#include "event.h"
+#include "command.h"
 
 #ifdef __cplusplus
 extern "C" {

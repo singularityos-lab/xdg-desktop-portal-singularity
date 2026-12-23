@@ -5,7 +5,7 @@
 #ifndef PIPEWIRE_THREAD_LOOP_H
 #define PIPEWIRE_THREAD_LOOP_H
 
-#include <pipewire/loop.h>
+#include "loop.h"
 
 #ifdef __cplusplus
 extern "C" {

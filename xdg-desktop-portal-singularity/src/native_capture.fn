@@ -1,0 +1,231 @@
+package main
+
+import singularity.portal
+import sinty.cells
+import sinty.collections as col
+import sit
+import texts
+
+extern c fn backendNew() *void as screencast_backend_new
+extern c fn backendFree(backend *void) void as screencast_backend_free
+extern c fn backendTypes(backend *void) u32 as screencast_backend_get_available_source_types
+extern c fn backendWaylandFd(backend *void) i32 as screencast_backend_wayland_fd
+extern c fn backendWaylandReady(backend *void, condition u32) bool as screencast_backend_wayland_ready
+extern c fn backendPipewireFd(backend *void) i32 as screencast_backend_pipewire_fd
+extern c fn backendPipewireReady(backend *void, condition u32) bool as screencast_backend_pipewire_ready
+extern c fn backendWantsRetry(backend *void) bool as screencast_backend_wants_retry
+extern c fn backendRetry(backend *void) void as screencast_backend_retry
+extern c fn backendListSources(
+    backend *void,
+    requested u32,
+    found extern c fn(*void, u32, *const u8, *const u8, *const u8) void,
+    user *void
+) void as screencast_backend_list_sources
+extern c fn backendCreateCapture(backend *void, sourceType u32, sourceId *const u8, paintCursors bool) *void as screencast_backend_create_capture
+extern c fn captureStop(capturing *void) void as screencast_capture_stop
+extern c fn captureFree(capturing *void) void as screencast_capture_free
+extern c fn captureNode(capturing *void) u32 as screencast_capture_get_node_id
+extern c fn captureFailed(capturing *void) bool as screencast_capture_has_failed
+
+fn nothing(pointer *void) bool {
+    // SAFETY: only the address is read.
+    unsafe { return pointerAddress(pointer) == 0 }
+}
+
+/// The connections to the compositor and to PipeWire, shared by all the captures.
+struct captureBackend {
+    pointer *void
+    waylandWatch u32
+    pipewireWatch u32
+    retryTimer u32
+    captures i32
+    listed col.Vec<portal.ScreenCastSource>
+}
+
+@threadlocal
+var backend captureBackend = captureBackend {
+    pointer = null<*void>() waylandWatch = 0 pipewireWatch = 0 retryTimer = 0 captures = 0
+    listed = col.NewVec<portal.ScreenCastSource>()
+}
+
+fn backendPointer() *void { backend.With(fn(state captureBackend) *void { state.pointer }) }
+
+fn connectBackend() void {
+    // SAFETY: the backend is kept in the state and released only by disconnectBackend.
+    unsafe {
+        const made = backendNew()
+        backend.Edit(fn(&state captureBackend) void capture(made) { state.pointer = made })
+        if nothing(made) { return }
+        const wayland = sit.AddFd(sit.PriorityDefault(), backendWaylandFd(made), 25, fn(ready u32) bool { waylandReady(ready) })
+        const pipewire = sit.AddFd(sit.PriorityDefault(), backendPipewireFd(made), 25, fn(ready u32) bool { pipewireReady(ready) })
+        backend.Edit(fn(&state captureBackend) void capture(wayland, pipewire) {
+            state.waylandWatch = wayland
+            state.pipewireWatch = pipewire
+        })
+    }
+}
+
+fn waylandReady(ready u32) bool {
+    const pointer = backendPointer()
+    if nothing(pointer) { return false }
+    var alive = false
+    // SAFETY: the watch is removed before the backend is released.
+    unsafe { alive = backendWaylandReady(pointer, ready) }
+    if !alive { backend.Edit(fn(&state captureBackend) void { state.waylandWatch = 0 }) }
+    followRetries()
+    alive
+}
+
+fn pipewireReady(ready u32) bool {
+    const pointer = backendPointer()
+    if nothing(pointer) { return false }
+    var alive = false
+    // SAFETY: the watch is removed before the backend is released.
+    unsafe { alive = backendPipewireReady(pointer, ready) }
+    if !alive { backend.Edit(fn(&state captureBackend) void { state.pipewireWatch = 0 }) }
+    followRetries()
+    alive
+}
+
+/// Asks again for the frames that failed, a tenth of a second later.
+fn followRetries() void {
+    const pointer = backendPointer()
+    if nothing(pointer) || backend.With(fn(state captureBackend) bool { state.retryTimer != 0 }) { return }
+    // SAFETY: the backend is alive while its pointer is in the state.
+    unsafe { if !backendWantsRetry(pointer) return }
+    const timer = sit.AddTimeout(sit.PriorityDefault(), 100, fn() bool {
+        backend.Edit(fn(&state captureBackend) void { state.retryTimer = 0 })
+        const held = backendPointer()
+        if nothing(held) { return false }
+        // SAFETY: the timer is removed before the backend is released.
+        unsafe { backendRetry(held) }
+        followRetries()
+        false
+    })
+    backend.Edit(fn(&state captureBackend) void capture(timer) { state.retryTimer = timer })
+}
+
+fn disconnectBackend() void {
+    const pointer = backendPointer()
+    const watches = backend.Edit(fn(&state captureBackend) col.Vec<i64> {
+        var ids = col.NewVec<i64>()
+        ids.Push(i64.From(state.waylandWatch))
+        ids.Push(i64.From(state.pipewireWatch))
+        ids.Push(i64.From(state.retryTimer))
+        state.pointer = null<*void>()
+        state.waylandWatch = 0
+        state.pipewireWatch = 0
+        state.retryTimer = 0
+        ids
+    })
+    watches.Each(fn(index i32, id i64) void {
+        discard index
+        const source = u32.From(id) else { 0 }
+        if source != 0 { discard sit.RemoveSource(source) }
+    })
+    // SAFETY: nothing refers to the backend any more.
+    unsafe { if !nothing(pointer) { backendFree(pointer) } }
+}
+
+/// Connects again when the connection offers nothing and no capture needs it.
+fn ensureBackend() void {
+    const pointer = backendPointer()
+    if !nothing(pointer) {
+        if backend.With(fn(state captureBackend) bool { state.captures != 0 }) { return }
+        // SAFETY: the backend is alive while its pointer is in the state.
+        unsafe { if backendTypes(pointer) != 0 return }
+        disconnectBackend()
+    }
+    connectBackend()
+}
+
+fn nativeTypes() u32 {
+    ensureBackend()
+    const pointer = backendPointer()
+    if nothing(pointer) { return 0 }
+    // SAFETY: the backend is alive while its pointer is in the state.
+    unsafe { return backendTypes(pointer) }
+}
+
+extern c fn sourceFound(user *void, kind u32, id *const u8, label *const u8, appId *const u8) void as singularity_portal_source_found {
+    discard user
+    // SAFETY: the texts are lent until this callback returns.
+    unsafe {
+        const source = portal.NewScreenCastSource(kind, texts.TextFromPointer(id), texts.TextFromPointer(label), texts.TextFromPointer(appId))
+        if source.SourceId == "" { return }
+        var pending Option<portal.ScreenCastSource> = .Some(source)
+        backend.Edit(fn(&state captureBackend) void capture(&pending) {
+            const found = replace pending with .None else { return }
+            state.listed.Push(found)
+        })
+    }
+}
+
+fn nativeSources(requested u32) col.Vec<portal.ScreenCastSource> {
+    ensureBackend()
+    const pointer = backendPointer()
+    // SAFETY: the callback keeps nothing it is lent.
+    unsafe { if !nothing(pointer) { backendListSources(pointer, requested, sourceFound, null<*void>()) } }
+    backend.Edit(fn(&state captureBackend) col.Vec<portal.ScreenCastSource> {
+        replace state.listed with col.NewVec<portal.ScreenCastSource>()
+    })
+}
+
+/// A capture of the backend, stopped and released when nothing uses it.
+struct nativeCapture {
+    pointer *void
+    stopped bool
+
+    fn drop(&self) void {
+        // SAFETY: the capture is released once, here.
+        unsafe {
+            if !self.stopped { captureStop(self.pointer) }
+            captureFree(self.pointer)
+        }
+        backend.Edit(fn(&state captureBackend) void { state.captures -= 1 })
+    }
+}
+
+fn nativeCreate(sourceType u32, sourceId String, paintCursors bool) Option<ScreenCapture> {
+    ensureBackend()
+    const pointer = backendPointer()
+    if nothing(pointer) { return .None }
+    const name = texts.NewCText(sourceId)
+    var made = null<*void>()
+    // SAFETY: the name lives through the call and the capture is owned by the cell below.
+    unsafe { made = backendCreateCapture(pointer, sourceType, name.Pointer(), paintCursors) }
+    if nothing(made) { return .None }
+    backend.Edit(fn(&state captureBackend) void { state.captures += 1 })
+    followRetries()
+    const held = cells.NewCell(nativeCapture { pointer = made stopped = false })
+    const counted = held.Clone()
+    const checked = held.Clone()
+    .Some(NewScreenCapture(
+        fn() u32 capture($counted) {
+            cells.Read(counted, fn(state nativeCapture) u32 {
+                // SAFETY: the capture is alive while its cell is.
+                unsafe { return captureNode(state.pointer) }
+            })
+        },
+        fn() bool capture($checked) {
+            cells.Read(checked, fn(state nativeCapture) bool {
+                // SAFETY: the capture is alive while its cell is.
+                unsafe { return captureFailed(state.pointer) }
+            })
+        },
+        fn() void capture($held) {
+            held.Edit(fn(&state nativeCapture) void {
+                if state.stopped { return }
+                state.stopped = true
+                // SAFETY: the capture is alive while its cell is.
+                unsafe { captureStop(state.pointer) }
+            })
+        }
+    ))
+}
+
+/// Makes the manager that captures through the compositor and PipeWire.
+fn NewNativeCaptureManager() CaptureManager {
+    connectBackend()
+    NewCaptureManager(nativeTypes, nativeSources, nativeCreate)
+}

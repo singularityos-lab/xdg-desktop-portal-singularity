@@ -5,7 +5,7 @@
 #ifndef PIPEWIRE_PERMISSION_H
 #define PIPEWIRE_PERMISSION_H
 
-#include <spa/utils/defs.h>
+#include "../spa/utils/defs.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -5,10 +5,10 @@
 #ifndef SPA_PARAM_VIDEO_FORMAT_H
 #define SPA_PARAM_VIDEO_FORMAT_H
 
-#include <spa/param/format.h>
-#include <spa/param/video/raw.h>
-#include <spa/param/video/dsp.h>
-#include <spa/param/video/encoded.h>
+#include "../format.h"
+#include "raw.h"
+#include "dsp.h"
+#include "encoded.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -7,9 +7,9 @@
 
 #include <stdarg.h>
 
-#include <spa/utils/cleanup.h>
-#include <spa/utils/dict.h>
-#include <spa/utils/string.h>
+#include "../spa/utils/cleanup.h"
+#include "../spa/utils/dict.h"
+#include "../spa/utils/string.h"
 
 #ifdef __cplusplus
 extern "C" {

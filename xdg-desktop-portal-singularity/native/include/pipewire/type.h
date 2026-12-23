@@ -5,7 +5,7 @@
 #ifndef PIPEWIRE_TYPE_H
 #define PIPEWIRE_TYPE_H
 
-#include <spa/utils/type.h>
+#include "../spa/utils/type.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -5,7 +5,7 @@
 #ifndef SPA_VIDEO_ENCODED_H
 #define SPA_VIDEO_ENCODED_H
 
-#include <spa/param/video/h264.h>
-#include <spa/param/video/mjpg.h>
+#include "h264.h"
+#include "mjpg.h"
 
 #endif /* SPA_VIDEO_ENCODED_H */

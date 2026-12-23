@@ -1,0 +1,105 @@
+package main
+
+import singularity.portal
+import sinty
+import sit.gio
+import std.text
+import texts
+
+fn usbInterface() String { "org.freedesktop.impl.portal.Usb" }
+
+fn usbXml() String {
+    interfaceXml(
+        usbInterface(),
+        methodXml(
+            "AcquireDevices",
+            inArgument("o", "handle") + inArgument("s", "parent_window") + inArgument("s", "app_id") + inArgument("a(sa{sv}a{sv})", "devices") +
+                inArgument("a{sv}", "options") + responseArguments()
+        ) + versionXml()
+    )
+}
+
+/// Returns the first text that is not empty in two properties of a device.
+fn eitherText(properties Option<sinty.Variant>, first String, second String) String {
+    const table = properties else { return "" }
+    const value = textOption(table, first)
+    if value != "" { value } else { textOption(table, second) }
+}
+
+/// Names a USB device by its maker and model, or by its file.
+fn UsbDeviceLabel(info sinty.Variant) String {
+    var table Option<sinty.Variant> = .None
+    match info.Lookup("properties") {
+        Some(found): { if found.Is("a{sv}") { table = .Some(found.Copy()) } }
+        None: {}
+    }
+    const vendor = eitherText(table, "ID_VENDOR_FROM_DATABASE", "ID_VENDOR")
+    const model = eitherText(table, "ID_MODEL_FROM_DATABASE", "ID_MODEL")
+    const label = texts.Replace(texts.TrimSpace(vendor + " " + model), "_", " ")
+    if label != "" { return label }
+    const node = textOption(info, "device-file")
+    if node != "" { node } else { tr("USB Device") }
+}
+
+/// Lists the devices the user selected, with the access they were asked for.
+fn UsbSelectedDevices(devices sinty.Variant, consent portal.ConsentResult) sinty.Variant {
+    var list = sinty.NewVariantBuilder("a(sa{sv})")
+    var index = 0
+    while index < devices.Len() {
+        const device = devices.At(index)
+        index += 1
+        if !consent.HasSelected(device.At(0).Text()) continue
+        list.Add(sinty.VariantTuple2(device.At(0), device.At(2)))
+    }
+    list.End()
+}
+
+/// Asks which USB devices an application may use.
+struct UsbPortal {
+    bus Option<sinty.Bus>
+    runner portal.ConsentRunner
+
+    fn Clone(self) UsbPortal { UsbPortal { bus = shareBus(self.bus) runner = self.runner.Clone() } }
+
+    fn AcquireDevices(self, handle String, appId String, devices sinty.Variant) PortalAnswer {
+        var request = portal.NewConsentRequest()
+        request.Kind = "usb"
+        request.AppId = text.Copy(appId)
+        request.AppName = portal.PortalAppName(appId)
+        request.Icon = "drive-harddisk-usb-symbolic"
+        request.Title = if request.AppName != "" {
+            gio.StrdupPrintf(tr("Allow %s to Use USB Devices?"), [gio.PrintfS(request.AppName)])
+        } else { tr("Allow an App to Use USB Devices?") }
+        request.Subtitle = tr("Direct access to the selected devices.")
+        request.Body = tr("Access ends when the app releases the device or quits.")
+        var index = 0
+        while index < devices.Len() {
+            const device = devices.At(index)
+            index += 1
+            var writable = false
+            match device.At(2).Lookup("writable") {
+                Some(value): { writable = value.Is("b") && value.Bool() }
+                None: {}
+            }
+            request.AddItem(portal.NewConsentItem(
+                device.At(0).Text(), UsbDeviceLabel(device.At(1)), if writable { tr("Read and write") } else { tr("Read only") }
+            ))
+        }
+
+        const asked = NewPortalRequest(shareBus(self.bus), handle)
+        const consent = self.runner.Ask(request, asked.Cancel)
+        asked.Unexport()
+        if !consent.Granted() { return answered(if consent.Response == 2 { 2 } else { 1 }) }
+        answeredWith(0, oneResult("devices", UsbSelectedDevices(devices, consent)))
+    }
+
+    fn Register(self, bus sinty.Bus) void {
+        const owner = self.Clone()
+        discard serve(bus, portalPath(), usbXml(), usbInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) {
+            if answerProperties(call, parameters, versionOf(1)) { return }
+            owner.AcquireDevices(parameters.At(0).Text(), parameters.At(2).Text(), parameters.At(3)).Give(call)
+        })
+    }
+}
+
+fn NewUsbPortal($bus Option<sinty.Bus>, $runner portal.ConsentRunner) UsbPortal { UsbPortal { bus = bus runner = runner } }

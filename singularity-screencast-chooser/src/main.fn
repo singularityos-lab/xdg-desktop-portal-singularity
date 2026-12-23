@@ -1,0 +1,23 @@
+package main
+
+import singularity.portal
+import sinty.i18n
+import sit
+
+/// Offers the screens and windows written to its input and prints the one that was chosen.
+fn main(args [String]) i32 {
+    i18n.SetLocale("xdg-desktop-portal-singularity", i18n.ProgramLocaleDirectory())
+    const sources = portal.DecodeScreenCastSources(portal.ReadQuestion())
+    portal.RunQuestion("dev.sinty.screencast.chooser", args, fn(app sit.Application) void capture($sources) {
+        const picker = NewSourcePicker(app, sources, fn(selection Option<portal.ScreenCastSelection>) void capture(app) {
+            match selection {
+                Some(chosen): {
+                    portal.WriteLine(1, portal.EncodeScreenCastSelection(chosen))
+                }
+                None: {}
+            }
+            app.Quit()
+        })
+        picker.OpenDialog()
+    })
+}

@@ -18,6 +18,19 @@ dependency sinty.cells 0.1.0 path ../../libsinty-own/repo/cells
 dependency sinty.fibers 0.1.0 path ../../libsinty-own/repo/fibers
 dependency sinty.system 0.1.15 path ../../libsinty-own/repo/system
 dependency sinty.collections ^0.1.1 registry foundation
+dependency sinty.appcore 0.1.0 path ../../libsinty-own/repo/appcore
+dependency sinty.printing 0.1.0 path ../../libsinty-own/repo/printing
+dependency sinty.values 0.1.0 path ../../libsinty-own/repo/values
 dependency linux ^0.2.7 registry foundation
 dependency keyfile ^0.1.0 registry foundation
 dependency texts ^0.1.15 registry foundation
+native_source native/ext-foreign-toplevel-list-v1-protocol.c target linux
+native_source native/ext-image-capture-source-v1-protocol.c target linux
+native_source native/ext-image-copy-capture-v1-protocol.c target linux
+native_source native/screencast_backend.c target linux
+native_source native/screencast_format.c target linux
+native_source native/toplevel_monitor.c target linux
+native_link m target linux
+native_link pipewire-0.3 target linux
+native_link wayland-client target linux
+foreign c singularity-portal-native 0.1.0 path native abi c/v1

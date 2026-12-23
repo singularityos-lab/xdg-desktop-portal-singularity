@@ -5,10 +5,10 @@
 #ifndef SPA_VIDEO_RAW_H
 #define SPA_VIDEO_RAW_H
 
-#include <spa/param/format.h>
-#include <spa/param/video/chroma.h>
-#include <spa/param/video/color.h>
-#include <spa/param/video/multiview.h>
+#include "../format.h"
+#include "chroma.h"
+#include "color.h"
+#include "multiview.h"
 
 #ifdef __cplusplus
 extern "C" {

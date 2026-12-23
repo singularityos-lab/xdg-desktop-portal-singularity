@@ -5,8 +5,8 @@
 #ifndef PIPEWIRE_DATA_LOOP_H
 #define PIPEWIRE_DATA_LOOP_H
 
-#include <spa/utils/hook.h>
-#include <spa/support/thread.h>
+#include "../spa/utils/hook.h"
+#include "../spa/support/thread.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,8 +26,8 @@ extern "C" {
  */
 struct pw_data_loop;
 
-#include <pipewire/loop.h>
-#include <pipewire/properties.h>
+#include "loop.h"
+#include "properties.h"
 
 /** Loop events, use \ref pw_data_loop_add_listener to add a listener */
 struct pw_data_loop_events {

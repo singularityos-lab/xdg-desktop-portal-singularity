@@ -1,0 +1,50 @@
+package main
+
+import linux
+import sinty
+import sinty.fibers
+import std.format
+import std.fs
+
+fn openUriInterface() String { "org.freedesktop.impl.portal.OpenURI" }
+
+/// Returns the path of the file a caller handed over, and closes it.
+fn handedFile(parameters sinty.Variant) Option<String> {
+    const descriptor = sinty.TakeCallDescriptor(parameters.At(4).Handle())
+    if descriptor < 0 { return .None }
+    const path = fs.ReadLink("/proc/self/fd/" + format.I32(descriptor))
+    linux.CloseDescriptor(descriptor)
+    match path {
+        Ok(found): .Some(found)
+        Err(_): .None
+    }
+}
+
+/// Exports an interface that opens files and addresses; the file is taken before the call is answered.
+fn serveOpener(bus sinty.Bus, xml String, iface String, portalName String) void {
+    const exported = bus.Export(portalPath(), xml, iface, fn(call sinty.Invocation, parameters sinty.Variant) void capture(portalName) {
+        const file = if call.Method == "OpenFile" { handedFile(parameters) } else { .None }
+        const asked = call.Share()
+        const given = parameters.Copy()
+        const name = portalName + ""
+        fibers.Start(fn() void capture($asked, $given, $file, $name) {
+            if asked.Method == "UpdateChoices" {
+                asked.ReturnEmpty()
+                return
+            }
+            if asked.Method == "ChooseApplication" {
+                chooseApplication(given.At(3).Strings(), given.At(4)).Give(asked)
+                return
+            }
+            answerOpener(name, asked, given, file)
+        })
+    }) else problem {
+        warn("PortalApplication: failed to register portals: " + problem)
+        return
+    }
+    keepServed($exported)
+}
+
+fn registerOpenUriPortal(bus sinty.Bus) void {
+    serveOpener(bus, interfaceXml(openUriInterface(), openerXml()), openUriInterface(), "OpenURIPortal")
+}

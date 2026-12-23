@@ -1,0 +1,5 @@
+format foundation.workspace/v1
+member singularity.portal shared
+member xdg-desktop-portal-singularity xdg-desktop-portal-singularity
+member singularity-portal-consent singularity-portal-consent
+member singularity-screencast-chooser singularity-screencast-chooser

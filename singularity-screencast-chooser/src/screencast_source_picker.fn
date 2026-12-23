@@ -1,0 +1,195 @@
+package main
+
+import singularity.portal
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.i18n
+import sit
+import std.text
+
+fn tr(message String) String { i18n.TrIn("xdg-desktop-portal-singularity", message) }
+
+struct pickerState {
+    selected i32
+    finished bool
+    checks col.Vec<sit.CheckButton>
+    sources col.Vec<portal.ScreenCastSource>
+}
+
+/// Lets the user choose a screen or a window to share.
+struct SourcePicker {
+    Dialog sinty.ShellDialog
+    state cells.Cell<pickerState>
+    ended cells.Signal<Option<portal.ScreenCastSelection>>
+
+    fn Clone(self) SourcePicker { SourcePicker { Dialog = self.Dialog state = self.state.Clone() ended = self.ended.Clone() } }
+
+    fn OpenDialog(self) void { self.Dialog.OpenDialog() }
+
+    fn pick(self, chosen i32) void {
+        self.state.Edit(fn(&state pickerState) void capture(chosen) { state.selected = chosen })
+        const checks = cells.Read(self.state, fn(state pickerState) col.Vec<sit.CheckButton> {
+            var held = col.NewVec<sit.CheckButton>()
+            state.checks.Each(fn(index i32, check sit.CheckButton) void capture(&held) {
+                discard index
+                held.Push(check)
+            })
+            held
+        })
+        checks.Each(fn(index i32, check sit.CheckButton) void capture(chosen) {
+            if check.GetActive() != (index == chosen) { check.SetActive(index == chosen) }
+        })
+    }
+
+    fn end(self, selection Option<portal.ScreenCastSelection>) void {
+        const before = cells.Change(self.state, fn(&state pickerState) bool {
+            const was = state.finished
+            state.finished = true
+            was
+        })
+        if before { return }
+        self.Dialog.CloseDialogBase()
+        self.ended.Emit(selection)
+    }
+
+    fn share(self) void {
+        const chosen = cells.Read(self.state, fn(state pickerState) Option<portal.ScreenCastSelection> {
+            var found Option<portal.ScreenCastSelection> = .None
+            if state.selected >= 0 {
+                state.sources.Visit(state.selected, fn(source portal.ScreenCastSource) void capture(&found) {
+                    found = .Some(portal.NewScreenCastSelection(source.SourceType, source.SourceId))
+                })
+            }
+            found
+        })
+        self.end(chosen)
+    }
+
+    fn addSource(self, list sit.Box, index i32, source portal.ScreenCastSource) void {
+        const row = sit.NewBox(.Horizontal, 12)
+        row.AddCssClass("card")
+        row.SetMarginTop(2)
+        row.SetMarginBottom(2)
+        const picture = if source.SourceType == portal.ScreencastSourceWindow() { "window-symbolic" } else { "video-display-symbolic" }
+        const icon = sit.NewImageFromIconName(picture)
+        icon.SetPixelSize(24)
+        row.Append(icon)
+
+        const labels = sit.NewBox(.Vertical, 2)
+        labels.SetHexpand(true)
+        labels.SetHalign(.Start)
+        row.Append(labels)
+        const label = sit.NewLabel(source.Label)
+        label.SetHalign(.Start)
+        label.SetEllipsize(.End)
+        label.SetMaxWidthChars(48)
+        labels.Append(label)
+        if source.AppId != "" {
+            const app = sit.NewLabel(source.AppId)
+            app.SetHalign(.Start)
+            app.AddCssClass("dim-label")
+            labels.Append(app)
+        }
+
+        const check = sit.NewCheckButton()
+        check.SetActive(index == 0)
+        self.state.Edit(fn(&state pickerState) void capture(check) { state.checks.Push(check) })
+        const toggling = self.Clone()
+        discard check.OnToggled(fn() void capture($toggling, check, index) { if check.GetActive() { toggling.pick(index) } })
+        row.Append(check)
+        const click = sit.NewGestureClick()
+        const clicking = self.Clone()
+        discard click.OnReleased(fn(presses i32, x f64, y f64) void capture($clicking, index) {
+            discard presses
+            discard x
+            discard y
+            clicking.pick(index)
+        })
+        row.AddController(click)
+        list.Append(row)
+    }
+}
+
+fn pill(label String) sit.Button {
+    const button = sit.NewButtonWithLabel(label)
+    button.AddCssClass("pill")
+    button.SetSizeRequest(128, -1)
+    button
+}
+
+/// Makes the picker; the handler gets what was chosen, or nothing when it was closed.
+fn NewSourcePicker(
+    app sit.Application, sources col.Vec<portal.ScreenCastSource>, $ended fn(Option<portal.ScreenCastSelection>) void
+) SourcePicker {
+    sinty.LoadCss(".screencast-picker-dialog image { -gtk-icon-style: symbolic; }")
+    const dialog = sinty.NewAnchoredShellDialog(.Some(app), true, true, true, true)
+    var known = col.NewVec<portal.ScreenCastSource>()
+    sources.Each(fn(index i32, source portal.ScreenCastSource) void capture(&known) {
+        discard index
+        known.Push(source.Clone())
+    })
+    const picker = SourcePicker {
+        Dialog = dialog
+        state = cells.NewCell(pickerState {
+            selected = if sources.Len() > 0 { 0 } else { -1 } finished = false checks = col.NewVec<sit.CheckButton>() sources = $known
+        })
+        ended = cells.NewSignal<Option<portal.ScreenCastSelection>>()
+    }
+    discard picker.ended.Connect($ended)
+    dialog.Window.AddCssClass("screencast-picker-dialog")
+
+    const card = sit.NewBox(.Vertical, 14)
+    card.SetHalign(.Center)
+    card.SetValign(.Center)
+    card.AddCssClass("power-card")
+    card.SetMarginTop(28)
+    card.SetMarginBottom(28)
+    card.SetMarginStart(40)
+    card.SetMarginEnd(40)
+    dialog.ContentBox().Append(card)
+    const icon = sit.NewImageFromIconName("video-display-symbolic")
+    icon.SetPixelSize(48)
+    card.Append(icon)
+    const title = sit.NewLabel(tr("Share your screen"))
+    title.AddCssClass("title-1")
+    card.Append(title)
+    const subtitle = sit.NewLabel(tr("Choose what to share"))
+    subtitle.AddCssClass("dim-label")
+    subtitle.AddCssClass("body")
+    card.Append(subtitle)
+    const list = sit.NewBox(.Vertical, 8)
+    list.SetMarginTop(6)
+    card.Append(list)
+
+    const buttons = sit.NewBox(.Horizontal, 12)
+    buttons.SetHalign(.Center)
+    buttons.SetMarginTop(4)
+    card.Append(buttons)
+    const cancel = pill(tr("Cancel"))
+    const cancelling = picker.Clone()
+    discard cancel.OnClicked(fn() void capture($cancelling) { cancelling.end(.None) })
+    buttons.Append(cancel)
+    const share = pill(tr("Share"))
+    share.AddCssClass("suggested-action")
+    const sharing = picker.Clone()
+    discard share.OnClicked(fn() void capture($sharing) { sharing.share() })
+    buttons.Append(share)
+
+    if sources.Len() == 0 {
+        const empty = sit.NewLabel(tr("No sources available"))
+        empty.AddCssClass("dim-label")
+        list.Append(empty)
+        share.SetSensitive(false)
+    }
+    sources.Each(fn(index i32, source portal.ScreenCastSource) void capture(picker, list) { picker.addSource(list, index, source) })
+
+    const closing = picker.Clone()
+    dialog.OverrideCloseDialog(fn() void capture($closing) { closing.end(.None) })
+    const leaving = picker.Clone()
+    discard dialog.Window.OnCloseRequest(fn() bool capture($leaving) {
+        leaving.end(.None)
+        false
+    })
+    picker
+}

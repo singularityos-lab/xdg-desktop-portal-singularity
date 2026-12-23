@@ -5,8 +5,8 @@
 #ifndef SPA_IO_H
 #define SPA_IO_H
 
-#include <spa/utils/defs.h>
-#include <spa/pod/pod.h>
+#include "../utils/defs.h"
+#include "../pod/pod.h"
 
 #ifdef __cplusplus
 extern "C" {

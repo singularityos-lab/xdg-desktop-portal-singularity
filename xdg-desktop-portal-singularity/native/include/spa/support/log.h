@@ -7,9 +7,9 @@
 
 #include <stdarg.h>
 
-#include <spa/utils/type.h>
-#include <spa/utils/defs.h>
-#include <spa/utils/hook.h>
+#include "../utils/type.h"
+#include "../utils/defs.h"
+#include "../utils/hook.h"
 
 #ifdef __cplusplus
 extern "C" {

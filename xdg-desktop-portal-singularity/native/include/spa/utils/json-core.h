@@ -12,8 +12,8 @@
 #include <math.h>
 #include <float.h>
 
-#include <spa/utils/defs.h>
-#include <spa/utils/string.h>
+#include "defs.h"
+#include "string.h"
 
 #ifdef __cplusplus
 extern "C" {

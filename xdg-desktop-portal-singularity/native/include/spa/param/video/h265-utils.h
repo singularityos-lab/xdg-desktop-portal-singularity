@@ -15,9 +15,9 @@ extern "C" {
  * \{
  */
 
-#include <spa/pod/parser.h>
-#include <spa/pod/builder.h>
-#include <spa/param/video/h265.h>
+#include "../../pod/parser.h"
+#include "../../pod/builder.h"
+#include "h265.h"
 
 #ifndef SPA_API_VIDEO_H265_UTILS
  #ifdef SPA_API_IMPL

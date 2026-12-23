@@ -8,8 +8,8 @@
 #include <errno.h>
 #include <sys/types.h>
 
-#include <spa/pod/pod.h>
-#include <spa/utils/atomic.h>
+#include "pod.h"
+#include "../utils/atomic.h"
 
 #ifdef __cplusplus
 extern "C" {

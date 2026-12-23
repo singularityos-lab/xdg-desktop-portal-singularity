@@ -5,8 +5,8 @@
 #ifndef PIPEWIRE_LOG_H
 #define PIPEWIRE_LOG_H
 
-#include <spa/support/log.h>
-#include <spa/utils/defs.h>
+#include "../spa/support/log.h"
+#include "../spa/utils/defs.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -5,7 +5,7 @@
 #ifndef PIPEWIRE_MEM_H
 #define PIPEWIRE_MEM_H
 
-#include <pipewire/properties.h>
+#include "properties.h"
 
 struct spa_hook;
 

@@ -15,7 +15,7 @@ extern "C" {
  * \{
  */
 
-#include <spa/param/format.h>
+#include "../format.h"
 
 enum spa_h265_stream_format {
 	SPA_H265_STREAM_FORMAT_UNKNOWN = 0,

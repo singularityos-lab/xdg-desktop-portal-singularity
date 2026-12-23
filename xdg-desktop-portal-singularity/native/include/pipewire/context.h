@@ -5,8 +5,8 @@
 #ifndef PIPEWIRE_CONTEXT_H
 #define PIPEWIRE_CONTEXT_H
 
-#include <spa/utils/defs.h>
-#include <spa/utils/hook.h>
+#include "../spa/utils/defs.h"
+#include "../spa/utils/hook.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -45,9 +45,9 @@ struct pw_global;
 struct pw_impl_client;
 struct pw_impl_node;
 
-#include <pipewire/core.h>
-#include <pipewire/loop.h>
-#include <pipewire/properties.h>
+#include "core.h"
+#include "loop.h"
+#include "properties.h"
 
 /** context events emitted by the context object added with \ref pw_context_add_listener */
 struct pw_context_events {

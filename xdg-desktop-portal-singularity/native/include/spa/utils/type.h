@@ -5,8 +5,8 @@
 #ifndef SPA_TYPE_H
 #define SPA_TYPE_H
 
-#include <spa/utils/defs.h>
-#include <spa/utils/string.h>
+#include "defs.h"
+#include "string.h"
 
 #ifdef __cplusplus
 extern "C" {

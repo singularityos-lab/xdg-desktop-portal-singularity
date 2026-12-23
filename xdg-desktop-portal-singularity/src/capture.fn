@@ -1,0 +1,141 @@
+package main
+
+import singularity.portal
+import sinty
+import sinty.collections as col
+import sinty.fibers
+import std.bytes
+import std.collections
+import std.shared
+import std.text
+
+/// The number of a stream that is not there yet.
+fn noNode() u32 { 4294967295 }
+
+/// A screen or a window that is being captured. Clones are the same capture.
+struct ScreenCapture {
+    node shared.Shared<fn() u32>
+    failed shared.Shared<fn() bool>
+    stop shared.Shared<fn() void>
+
+    fn Clone(self) ScreenCapture {
+        ScreenCapture { node = self.node.Clone() failed = self.failed.Clone() stop = self.stop.Clone() }
+    }
+
+    /// Returns the number of the stream, or noNode while there is none.
+    fn NodeId(self) u32 {
+        var id = noNode()
+        self.node.With(fn(read fn() u32) void capture(&id) { id = read() })
+        id
+    }
+
+    fn Failed(self) bool {
+        var broken = true
+        self.failed.With(fn(read fn() bool) void capture(&broken) { broken = read() })
+        broken
+    }
+
+    fn Stop(self) void { self.stop.With(fn(run fn() void) void { run() }) }
+}
+
+fn NewScreenCapture($node fn() u32, $failed fn() bool, $stop fn() void) ScreenCapture {
+    ScreenCapture {
+        node = shared.New<fn() u32>($node) failed = shared.New<fn() bool>($failed) stop = shared.New<fn() void>($stop)
+    }
+}
+
+/// What can be captured, and how a capture starts.
+struct CaptureManager {
+    types shared.Shared<fn() u32>
+    sources shared.Shared<fn(u32) col.Vec<portal.ScreenCastSource>>
+    create shared.Shared<fn(u32, String, bool) Option<ScreenCapture>>
+
+    fn Clone(self) CaptureManager {
+        CaptureManager { types = self.types.Clone() sources = self.sources.Clone() create = self.create.Clone() }
+    }
+
+    fn AvailableTypes(self) u32 {
+        var found u32 = 0
+        self.types.With(fn(read fn() u32) void capture(&found) { found = read() })
+        found
+    }
+
+    fn Sources(self, requested u32) col.Vec<portal.ScreenCastSource> {
+        var found = col.NewVec<portal.ScreenCastSource>()
+        self.sources.With(fn(list fn(u32) col.Vec<portal.ScreenCastSource>) void capture(requested, &found) { found = list(requested) })
+        found
+    }
+
+    fn Create(self, sourceType u32, sourceId String, paintCursors bool) Option<ScreenCapture> {
+        var made Option<ScreenCapture> = .None
+        self.create.With(fn(begin fn(u32, String, bool) Option<ScreenCapture>) void capture(sourceType, sourceId, paintCursors, &made) {
+            made = begin(sourceType, sourceId, paintCursors)
+        })
+        made
+    }
+}
+
+fn NewCaptureManager(
+    $types fn() u32, $sources fn(u32) col.Vec<portal.ScreenCastSource>, $create fn(u32, String, bool) Option<ScreenCapture>
+) CaptureManager {
+    CaptureManager {
+        types = shared.New<fn() u32>($types) sources = shared.New<fn(u32) col.Vec<portal.ScreenCastSource>>($sources)
+        create = shared.New<fn(u32, String, bool) Option<ScreenCapture>>($create)
+    }
+}
+
+/// Lets the user choose what to share, on work that can pause.
+struct SourceChooser {
+    choose shared.Shared<fn(col.Vec<portal.ScreenCastSource>, portal.Cancel) portal.ScreenCastChooserResult>
+
+    fn Clone(self) SourceChooser { SourceChooser { choose = self.choose.Clone() } }
+
+    fn Choose(self, sources col.Vec<portal.ScreenCastSource>, cancel portal.Cancel) portal.ScreenCastChooserResult {
+        var result portal.ScreenCastChooserResult = .Failed
+        const held = self.choose.Clone()
+        held.With(fn(ask fn(col.Vec<portal.ScreenCastSource>, portal.Cancel) portal.ScreenCastChooserResult) void capture(sources, cancel, &result) {
+            result = ask(sources, cancel)
+        })
+        result
+    }
+}
+
+fn NewSourceChooser($choose fn(col.Vec<portal.ScreenCastSource>, portal.Cancel) portal.ScreenCastChooserResult) SourceChooser {
+    SourceChooser { choose = shared.New<fn(col.Vec<portal.ScreenCastSource>, portal.Cancel) portal.ScreenCastChooserResult>($choose) }
+}
+
+/// Makes the chooser that shows its window in a process of its own.
+fn NewSubprocessChooser() SourceChooser { NewSourceChooser(chooseInProcess) }
+
+fn chooseInProcess(sources col.Vec<portal.ScreenCastSource>, cancel portal.Cancel) portal.ScreenCastChooserResult {
+    const name = "singularity-screencast-chooser"
+    const installed = portal.SiblingProgram(name)
+    var argv = collections.NewList<String>()
+    argv.PushFront(if installed != "" { installed } else { name })
+    const process = sinty.LaunchCommand($argv, .Control) else problem {
+        warn("ScreenCastPortal: failed to run chooser: " + problem)
+        return .Failed
+    }
+    const stopping = process.Clone()
+    const watch = cancel.OnCancelled(fn() void capture($stopping) { stopping.ForceExit() })
+    const offered = portal.EncodeScreenCastSources(sources)
+    const output = fibers.Await<Option<String>>(fn(answer fibers.Answer<Option<String>>) void capture(process, offered) {
+        const give = answer.Clone()
+        process.Collect(.Some(bytes.FromText(offered)), 1048576, fn(worked bool, written String) void capture($give) {
+            give.Give(if worked { .Some(text.Copy(written)) } else { .None })
+        })
+    })
+    cancel.Disconnect(watch)
+    if cancel.IsCancelled() { return .Cancelled }
+    const written = output else {
+        warn("ScreenCastPortal: chooser exited unsuccessfully")
+        return .Failed
+    }
+    const line = portal.LastConsentLine(written)
+    if line == "" { return .Cancelled }
+    const selection = portal.DecodeScreenCastSelection(line) else {
+        warn("ScreenCastPortal: chooser returned malformed output")
+        return .Failed
+    }
+    .Selected(selection)
+}

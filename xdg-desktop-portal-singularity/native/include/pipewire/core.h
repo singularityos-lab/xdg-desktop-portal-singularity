@@ -8,9 +8,9 @@
 #include <stdarg.h>
 #include <errno.h>
 
-#include <spa/utils/hook.h>
+#include "../spa/utils/hook.h"
 
-#include <pipewire/type.h>
+#include "type.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -74,9 +74,9 @@ struct pw_core_info {
 	struct spa_dict *props;		/**< extra properties */
 };
 
-#include <pipewire/context.h>
-#include <pipewire/properties.h>
-#include <pipewire/proxy.h>
+#include "context.h"
+#include "properties.h"
+#include "proxy.h"
 
 /** Update an existing \ref pw_core_info with \a update with reset. When info is NULL,
  * a new one will be allocated. Returns NULL on failure. */

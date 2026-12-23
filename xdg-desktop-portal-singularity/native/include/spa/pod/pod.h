@@ -5,8 +5,8 @@
 #ifndef SPA_POD_H
 #define SPA_POD_H
 
-#include <spa/utils/defs.h>
-#include <spa/utils/type.h>
+#include "../utils/defs.h"
+#include "../utils/type.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -1,0 +1,168 @@
+package main
+
+import sinty.sharinghost
+import std.shared
+
+/// Where a screen is on the desktop.
+struct ScreenPlace {
+    X i32
+    Y i32
+    Width i32
+    Height i32
+}
+
+/// How far the pointer moves.
+struct PointerStep {
+    X f64
+    Y f64
+}
+
+/// A point on a screen, the first one when none is named.
+struct ScreenPoint {
+    Output Option<String>
+    X f64
+    Y f64
+}
+
+/// A button or a key that goes down or up.
+struct KeyPress {
+    Code u32
+    Pressed bool
+}
+
+/// A smooth scroll along an axis.
+struct ScrollMove {
+    Axis u32
+    Value f64
+}
+
+/// A scroll of whole wheel steps along an axis.
+struct ScrollSteps {
+    Axis u32
+    Steps i32
+}
+
+/// Something a remote computer does with the mouse or the keyboard.
+enum RemoteAction {
+    Motion(PointerStep)
+    Place(ScreenPoint)
+    Button(KeyPress)
+    Axis(ScrollMove)
+    AxisSteps(ScrollSteps)
+    Keycode(KeyPress)
+    Keysym(KeyPress)
+    ReleaseAll
+}
+
+/// Moves the pointer and types for a remote computer.
+struct RemoteInput {
+    available shared.Shared<fn() bool>
+    place shared.Shared<fn(Option<String>) ScreenPlace>
+    act shared.Shared<fn(RemoteAction) void>
+
+    fn Clone(self) RemoteInput { RemoteInput { available = self.available.Clone() place = self.place.Clone() act = self.act.Clone() } }
+
+    fn Available(self) bool {
+        var ready = false
+        self.available.With(fn(read fn() bool) void capture(&ready) { ready = read() })
+        ready
+    }
+
+    /// Returns where a screen is, or the first one when none is named; empty when it is not known.
+    fn Place(self, output Option<String>) ScreenPlace {
+        var found = ScreenPlace { X = 0 Y = 0 Width = 0 Height = 0 }
+        self.place.With(fn(read fn(Option<String>) ScreenPlace) void capture(output, &found) { found = read(output) })
+        found
+    }
+
+    fn Act(self, step RemoteAction) void { self.act.With(fn(run fn(RemoteAction) void) void capture(step) { run(step) }) }
+}
+
+fn NewRemoteInput($available fn() bool, $place fn(Option<String>) ScreenPlace, $act fn(RemoteAction) void) RemoteInput {
+    RemoteInput {
+        available = shared.New<fn() bool>($available) place = shared.New<fn(Option<String>) ScreenPlace>($place)
+        act = shared.New<fn(RemoteAction) void>($act)
+    }
+}
+
+struct remoteDisplay {
+    display Option<sharinghost.Display>
+}
+
+@threadlocal
+var remoteScreen remoteDisplay = remoteDisplay { display = .None }
+
+/// Returns the connection to the compositor, made the first time it is needed.
+fn RemoteDisplay() Option<sharinghost.Display> {
+    const missing = remoteScreen.With(fn(state remoteDisplay) bool { state.display.IsNone() })
+    if missing {
+        match sharinghost.OpenDisplay() {
+            Ok(opened): {
+                var pending Option<sharinghost.Display> = .Some(opened)
+                remoteScreen.Edit(fn(&state remoteDisplay) void capture(&pending) { state.display = replace pending with .None })
+            }
+            Err(problem): warn("RemoteDesktopPortal: " + problem)
+        }
+    }
+    openedDisplay()
+}
+
+fn openedDisplay() Option<sharinghost.Display> {
+    remoteScreen.With(fn(state remoteDisplay) Option<sharinghost.Display> {
+        match state.display {
+            Some(held): .Some(sharinghost.Display { id = held.id })
+            None: .None
+        }
+    })
+}
+
+fn injectingDisplay() Option<sharinghost.Display> {
+    const display = RemoteDisplay() else { return .None }
+    if display.CanInject() { .Some(display) } else { .None }
+}
+
+fn waylandPlace(output Option<String>) ScreenPlace {
+    const nowhere = ScreenPlace { X = 0 Y = 0 Width = 0 Height = 0 }
+    const display = RemoteDisplay() else { return nowhere }
+    const name = output else {
+        const names = display.Outputs()
+        if names.Len() == 0 { return nowhere }
+        return placeOf(display, names.At(0))
+    }
+    placeOf(display, name)
+}
+
+fn placeOf(display sharinghost.Display, name String) ScreenPlace {
+    const info = display.OutputInfo(name) else { return ScreenPlace { X = 0 Y = 0 Width = 0 Height = 0 } }
+    ScreenPlace { X = info.X Y = info.Y Width = info.Width Height = info.Height }
+}
+
+fn waylandAct(step RemoteAction) void {
+    match step {
+        ReleaseAll: {
+            const opened = openedDisplay() else { return }
+            opened.ReleaseAll()
+            return
+        }
+        _: {}
+    }
+    const display = injectingDisplay() else { return }
+    match step {
+        Motion(move): display.MovePointer(move.X, move.Y)
+        Place(point): {
+            const name = point.Output else { "" }
+            display.MovePointerOn(name, point.X, point.Y)
+        }
+        Button(press): display.PointerButton(press.Code, press.Pressed)
+        Axis(scroll): display.PointerAxis(scroll.Axis, scroll.Value)
+        AxisSteps(scroll): display.PointerAxisDiscrete(scroll.Axis, scroll.Steps)
+        Keycode(press): display.Keycode(press.Code, press.Pressed)
+        Keysym(press): { discard display.Keysym(press.Code, press.Pressed) }
+        ReleaseAll: {}
+    }
+}
+
+/// Makes the input that works through the virtual devices of the compositor.
+fn NewWaylandRemoteInput() RemoteInput {
+    NewRemoteInput(fn() bool { injectingDisplay().IsSome() }, waylandPlace, waylandAct)
+}

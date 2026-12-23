@@ -7,7 +7,7 @@
 
 #include <stdarg.h>
 
-#include <spa/pod/pod.h>
+#include "pod.h"
 
 #ifdef __cplusplus
 extern "C" {

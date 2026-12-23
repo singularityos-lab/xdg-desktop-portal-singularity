@@ -19,7 +19,7 @@ extern "C" {
  */
 struct pw_timer_queue;
 
-#include <pipewire/loop.h>
+#include "loop.h"
 
 typedef void (*pw_timer_callback) (void *data);
 

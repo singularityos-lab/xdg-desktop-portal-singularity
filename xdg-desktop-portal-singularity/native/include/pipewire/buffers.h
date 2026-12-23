@@ -5,10 +5,10 @@
 #ifndef PIPEWIRE_BUFFERS_H
 #define PIPEWIRE_BUFFERS_H
 
-#include <spa/node/node.h>
+#include "../spa/node/node.h"
 
-#include <pipewire/context.h>
-#include <pipewire/mem.h>
+#include "context.h"
+#include "mem.h"
 
 #ifdef __cplusplus
 extern "C" {

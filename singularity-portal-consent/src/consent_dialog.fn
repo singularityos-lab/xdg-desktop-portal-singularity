@@ -1,0 +1,275 @@
+package main
+
+import singularity.portal
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.i18n
+import sit
+import std.text
+
+fn tr(message String) String { i18n.TrIn("xdg-desktop-portal-singularity", message) }
+
+struct optionSwitch {
+    id String
+    row sinty.SwitchRow
+}
+
+struct choiceMark {
+    id String
+    mark sit.Image
+}
+
+struct consentState {
+    done bool
+    choice String
+    switches col.Vec<optionSwitch>
+    marks col.Vec<choiceMark>
+    grant Option<sit.Button>
+}
+
+/// Asks the user for a permission; the answer comes once.
+struct ConsentDialog {
+    Dialog sinty.ShellDialog
+    state cells.Cell<consentState>
+    finished cells.Signal<portal.ConsentResult>
+
+    fn Clone(self) ConsentDialog { ConsentDialog { Dialog = self.Dialog state = self.state.Clone() finished = self.finished.Clone() } }
+
+    fn OpenDialog(self) void { self.Dialog.OpenDialog() }
+
+    fn finish(self, result portal.ConsentResult) void {
+        const before = cells.Change(self.state, fn(&state consentState) bool {
+            const was = state.done
+            state.done = true
+            was
+        })
+        if before { return }
+        self.Dialog.Window.SetVisible(false)
+        self.finished.Emit(result)
+    }
+
+    fn answerOn(self, button sit.Button, response u32, choice String) void {
+        const owner = self.Clone()
+        const id = text.Copy(choice)
+        discard button.OnClicked(fn() void capture($owner, $id) { owner.finish(portal.NewConsentResult(response, id)) })
+    }
+
+    fn buildChoices(self, card sit.Box, request portal.ConsentRequest) void {
+        const group = sinty.NewPreferencesGroup("")
+        request.Items.Each(fn(index i32, item portal.ConsentItem) void capture(self, group) {
+            discard index
+            const row = sinty.NewActionRow(item.Label, item.Detail)
+            row.Row.SetActivatable(true)
+            const chevron = sit.NewImageFromIconName("go-next-symbolic")
+            chevron.SetPixelSize(12)
+            chevron.AddCssClass("dim-label")
+            chevron.SetValign(.Center)
+            row.AddSuffix(chevron)
+            const owner = self.Clone()
+            const choice = text.Copy(item.Id)
+            row.OnActivated(fn() void capture($owner, $choice) { owner.finish(portal.NewConsentResult(0, choice)) })
+            group.AddRow(row.Row)
+        })
+        card.Append(group.Root)
+
+        const deny = pillButton(if request.DenyLabel != "" { text.Copy(request.DenyLabel) } else { tr("Don't Allow") }, "destructive-action")
+        deny.SetHalign(.Center)
+        self.answerOn(deny, 0, "forbid")
+        card.Append(deny)
+    }
+
+    fn buildSelection(self, card sit.Box, request portal.ConsentRequest, remote bool) void {
+        const group = sinty.NewPreferencesGroup("")
+        request.Items.Each(fn(index i32, item portal.ConsentItem) void capture(self, group, remote) {
+            discard index
+            const row = sinty.NewSwitchRow(item.Label, item.Detail, item.Selected)
+            const id = text.Copy(item.Id)
+            self.state.Edit(fn(&state consentState) void capture($id, row) { state.switches.Push(optionSwitch { id = id row = row }) })
+            if !remote {
+                const owner = self.Clone()
+                row.OnActiveChanged(fn() void capture($owner) { owner.updateGrant() })
+            }
+            group.AddRow(row.Action.Row)
+        })
+        card.Append(group.Root)
+        if remote && request.Choices.Len() > 0 { self.buildChoiceRow(card, request) }
+        self.buildButtons(card, request, true)
+        if !remote { self.updateGrant() }
+    }
+
+    fn buildChoiceRow(self, card sit.Box, request portal.ConsentRequest) void {
+        var chosen = ""
+        request.Choices.Each(fn(index i32, item portal.ConsentItem) void capture(request, &chosen) {
+            if index == 0 && chosen == "" { chosen = text.Copy(item.Id) }
+            if item.Id == request.Choice { chosen = text.Copy(item.Id) }
+        })
+        self.state.Edit(fn(&state consentState) void capture(chosen) { state.choice = text.Copy(chosen) })
+        const group = sinty.NewPreferencesGroup(request.ChoiceTitle)
+        request.Choices.Each(fn(index i32, item portal.ConsentItem) void capture(self, group, chosen) {
+            discard index
+            const row = sinty.NewActionRow(item.Label, item.Detail)
+            row.Row.SetActivatable(true)
+            const mark = sit.NewImageFromIconName("object-select-symbolic")
+            mark.SetValign(.Center)
+            mark.SetVisible(item.Id == chosen)
+            row.AddSuffix(mark)
+            const id = text.Copy(item.Id)
+            self.state.Edit(fn(&state consentState) void capture($id, mark) { state.marks.Push(choiceMark { id = id mark = mark }) })
+            const owner = self.Clone()
+            const choice = text.Copy(item.Id)
+            row.OnActivated(fn() void capture($owner, $choice) { owner.pickChoice(choice) })
+            group.AddRow(row.Row)
+        })
+        card.Append(group.Root)
+    }
+
+    fn pickChoice(self, id String) void {
+        self.state.Edit(fn(&state consentState) void capture(id) { state.choice = text.Copy(id) })
+        const marks = cells.Read(self.state, fn(state consentState) col.Vec<sit.Image> {
+            var images = col.NewVec<sit.Image>()
+            state.marks.Each(fn(index i32, held choiceMark) void capture(&images) {
+                discard index
+                images.Push(held.mark)
+            })
+            images
+        })
+        marks.Each(fn(index i32, image sit.Image) void capture(self, id) {
+            const shown = cells.Read(self.state, fn(state consentState) bool capture(index, id) {
+                var same = false
+                state.marks.Visit(index, fn(held choiceMark) void capture(id, &same) { same = held.id == id })
+                same
+            })
+            image.SetVisible(shown)
+        })
+    }
+
+    fn buildButtons(self, card sit.Box, request portal.ConsentRequest, selection bool) void {
+        const buttons = sit.NewBox(.Horizontal, 12)
+        buttons.SetHalign(.Center)
+        buttons.SetMarginTop(4)
+        const refusal = if selection { tr("Cancel") } else { tr("Deny") }
+        const deny = pillButton(if request.DenyLabel != "" { text.Copy(request.DenyLabel) } else { refusal }, "")
+        self.answerOn(deny, 1, "")
+        buttons.Append(deny)
+        const grant = pillButton(if request.GrantLabel != "" { text.Copy(request.GrantLabel) } else { tr("Allow") }, "suggested-action")
+        self.state.Edit(fn(&state consentState) void capture(grant) { state.grant = .Some(grant) })
+        const owner = self.Clone()
+        discard grant.OnClicked(fn() void capture($owner) { owner.allow() })
+        buttons.Append(grant)
+        card.Append(buttons)
+    }
+
+    fn rows(self) col.Vec<optionSwitch> {
+        cells.Read(self.state, fn(state consentState) col.Vec<optionSwitch> {
+            var rows = col.NewVec<optionSwitch>()
+            state.switches.Each(fn(index i32, held optionSwitch) void capture(&rows) {
+                discard index
+                rows.Push(optionSwitch { id = text.Copy(held.id) row = held.row })
+            })
+            rows
+        })
+    }
+
+    fn allow(self) void {
+        const choice = cells.Read(self.state, fn(state consentState) String { text.Copy(state.choice) })
+        var result = portal.NewConsentResult(0, choice)
+        self.rows().Each(fn(index i32, held optionSwitch) void capture(&result) {
+            discard index
+            if held.row.Active() { result.Select(held.id) }
+        })
+        self.finish(result)
+    }
+
+    fn updateGrant(self) void {
+        const held = cells.Read(self.state, fn(state consentState) Option<sit.Button> { state.grant })
+        const grant = held else { return }
+        const rows = self.rows()
+        if rows.Len() == 0 { return }
+        var any = false
+        rows.Each(fn(index i32, option optionSwitch) void capture(&any) {
+            discard index
+            if option.row.Active() { any = true }
+        })
+        grant.SetSensitive(any)
+    }
+}
+
+fn pillButton(label String, kind String) sit.Button {
+    const button = sit.NewButtonWithLabel(label)
+    button.AddCssClass("pill")
+    if kind != "" { button.AddCssClass(kind) }
+    button.SetSizeRequest(128, -1)
+    button
+}
+
+fn wrappedLabel(content String, width i32) sit.Label {
+    const label = sit.NewLabel(content)
+    label.SetWrap(true)
+    label.SetMaxWidthChars(width)
+    label.SetJustify(.Center)
+    label
+}
+
+/// Makes the dialog of a question; the handler gets the answer.
+fn NewConsentDialog(app sit.Application, request portal.ConsentRequest, $answered fn(portal.ConsentResult) void) ConsentDialog {
+    const dialog = sinty.NewAnchoredShellDialog(.Some(app), true, true, true, true)
+    const made = ConsentDialog {
+        Dialog = dialog
+        state = cells.NewCell(consentState {
+            done = false choice = "" switches = col.NewVec<optionSwitch>() marks = col.NewVec<choiceMark>() grant = .None
+        })
+        finished = cells.NewSignal<portal.ConsentResult>()
+    }
+    discard made.finished.Connect($answered)
+    dialog.Window.AddCssClass("permission-dialog")
+    dialog.Window.AddCssClass("consent-dialog")
+
+    const card = sit.NewBox(.Vertical, 16)
+    card.SetHalign(.Center)
+    card.SetValign(.Center)
+    card.AddCssClass("power-card")
+    card.SetMarginTop(28)
+    card.SetMarginBottom(28)
+    card.SetMarginStart(40)
+    card.SetMarginEnd(40)
+    card.SetSizeRequest(360, -1)
+    dialog.ContentBox().Append(card)
+
+    const icon = sit.NewImageFromIconName(sinty.LargeIconName(if request.Icon != "" { text.Copy(request.Icon) } else { "dialog-question-symbolic" }))
+    icon.SetPixelSize(64)
+    card.Append(icon)
+    const title = wrappedLabel(request.Title, 32)
+    title.AddCssClass("title-2")
+    card.Append(title)
+    if request.Subtitle != "" {
+        const subtitle = wrappedLabel(request.Subtitle, 40)
+        subtitle.AddCssClass("dim-label")
+        subtitle.AddCssClass("body")
+        card.Append(subtitle)
+    }
+
+    const remote = request.Kind == "remote"
+    if request.Kind == "background" { made.buildChoices(card, request) }
+    if request.Kind == "shortcuts" || request.Kind == "usb" || remote { made.buildSelection(card, request, remote) }
+    if request.Kind != "background" && request.Kind != "shortcuts" && request.Kind != "usb" && !remote {
+        if request.Choices.Len() > 0 { made.buildChoiceRow(card, request) }
+        made.buildButtons(card, request, false)
+    }
+
+    if request.Body != "" {
+        const body = wrappedLabel(request.Body, 44)
+        body.AddCssClass("dim-label")
+        body.AddCssClass("caption")
+        card.Append(body)
+    }
+
+    const refusing = made.Clone()
+    dialog.OverrideCloseDialog(fn() void capture($refusing) { refusing.finish(portal.NewConsentResult(1, "")) })
+    const closing = made.Clone()
+    discard dialog.Window.OnCloseRequest(fn() bool capture($closing) {
+        closing.finish(portal.NewConsentResult(1, ""))
+        false
+    })
+    made
+}

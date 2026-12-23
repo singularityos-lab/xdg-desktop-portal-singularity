@@ -14,9 +14,9 @@
 #include <errno.h>
 #include <sys/types.h>
 
-#include <spa/utils/cleanup.h>
-#include <spa/utils/defs.h>
-#include <spa/pod/pod.h>
+#include "../spa/utils/cleanup.h"
+#include "../spa/utils/defs.h"
+#include "../spa/pod/pod.h"
 
 #ifdef __cplusplus
 extern "C" {

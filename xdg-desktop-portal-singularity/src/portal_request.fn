@@ -96,7 +96,7 @@ struct PortalSession {
 
     /// Ends the session once, and tells the frontend when it did not ask for it.
     fn End(self, notifyFrontend bool) void {
-        if self.IsClosed() return
+        if self.IsClosed() { return }
         const registered = cells.Change(self.state, fn(&state sessionState) bool {
             const before = state.registered
             state.closed = true
@@ -124,7 +124,7 @@ fn NewPortalSession(bus sinty.Bus, handle String, appId String) PortalSession {
     const ending = session.Clone()
     const xml = interfaceXml(sessionInterface(), methodXml("Close", "") + "<signal name='Closed'/>" + versionXml())
     const exported = bus.Export(handle, xml, sessionInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($ending) {
-        if answerProperties(call, parameters, versionOf(1)) return
+        if answerProperties(call, parameters, versionOf(1)) { return }
         ending.End(false)
         call.ReturnEmpty()
     }) else { return session }

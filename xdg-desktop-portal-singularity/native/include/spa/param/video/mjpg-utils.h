@@ -5,9 +5,9 @@
 #ifndef SPA_VIDEO_MJPG_UTILS_H
 #define SPA_VIDEO_MJPG_UTILS_H
 
-#include <spa/pod/parser.h>
-#include <spa/pod/builder.h>
-#include <spa/param/video/mjpg.h>
+#include "../../pod/parser.h"
+#include "../../pod/builder.h"
+#include "mjpg.h"
 
 #ifdef __cplusplus
 extern "C" {

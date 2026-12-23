@@ -1,0 +1,36 @@
+package singularity.portal
+
+import linux
+import sinty
+import sit
+import std.bytes
+import std.text
+
+/// Reads the whole question that the portal wrote to the program, without its line ends.
+fn ReadQuestion() String {
+    var data = ""
+    while true {
+        const piece = linux.ReadSome(0, 65536) else { break }
+        if piece.len() == 0 { break }
+        data = data + piece.text()
+    }
+    text.Replace(data, "\n", "")
+}
+
+/// Writes a line to a descriptor of the program, such as 1 for its output.
+fn WriteLine(descriptor i32, line String) void { discard linux.WriteAll(descriptor, bytes.FromText(line + "\n")) }
+
+/// Shows a dialog as a program of its own, which ends when the dialog calls the function it is given.
+fn RunQuestion(identifier String, args [String], $open fn(sit.Application) void) i32 {
+    const app = sit.NewApplication(identifier, 32)
+    const shown = app
+    discard app.OnActivate(fn() void capture(shown, $open) {
+        if shown.GetWindows().len() > 0 { return }
+        sinty.PinBrandThemes()
+        discard sinty.LoadTheme()
+        shown.Hold()
+        open(shown)
+    })
+    const program = if args.len() > 0 { text.Copy(args[0]) } else { text.Copy(identifier) }
+    app.Run([program])
+}

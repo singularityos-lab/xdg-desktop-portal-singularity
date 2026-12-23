@@ -1,0 +1,393 @@
+package main
+
+import singularity.portal
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.fibers
+import sit
+import std.text
+
+fn screencastInterface() String { "org.freedesktop.impl.portal.ScreenCast" }
+
+fn screencastXml() String {
+    const session = inArgument("o", "handle") + inArgument("o", "session_handle") + inArgument("s", "app_id")
+    const options = inArgument("a{sv}", "options") + responseArguments()
+    interfaceXml(
+        screencastInterface(),
+        methodXml("CreateSession", session + options) + methodXml("SelectSources", session + options) +
+            methodXml("Start", session + inArgument("s", "parent_window") + options) +
+            "<property name='AvailableSourceTypes' type='u' access='read'/><property name='AvailableCursorModes' type='u' access='read'/>" +
+            versionXml()
+    )
+}
+
+struct castState {
+    sourceType u32
+    sourceId String
+    cursorMode u32
+    selectCalled bool
+    startCalled bool
+    closed bool
+    recording Option<ScreenCapture>
+    healthTimer u32
+    focusCookie u32
+    selecting portal.Cancel
+    starting portal.Cancel
+    lost cells.Signal0
+}
+
+/// A session that shows a screen or a window to an application.
+struct castSession {
+    state cells.Cell<castState>
+
+    fn Clone(self) castSession { castSession { state = self.state.Clone() } }
+
+    fn change(self, apply fn(&castState) void) void { self.state.Edit(apply) }
+
+    fn isClosed(self) bool { cells.Read(self.state, fn(state castState) bool { state.closed }) }
+
+    fn sourceId(self) String { cells.Read(self.state, fn(state castState) String { text.Copy(state.sourceId) }) }
+
+    fn sourceType(self) u32 { cells.Read(self.state, fn(state castState) u32 { state.sourceType }) }
+
+    fn recording(self) Option<ScreenCapture> {
+        cells.Read(self.state, fn(state castState) Option<ScreenCapture> {
+            match state.recording {
+                Some(held): .Some(held.Clone())
+                None: .None
+            }
+        })
+    }
+
+    fn stopRecording(self) void {
+        const held = cells.Change(self.state, fn(&state castState) Option<ScreenCapture> { replace state.recording with .None })
+        match held {
+            Some(recording): recording.Stop()
+            None: {}
+        }
+    }
+}
+
+fn newCastSession() castSession {
+    castSession {
+        state = cells.NewCell(castState {
+            sourceType = 0 sourceId = "" cursorMode = portal.ScreencastCursorHidden() selectCalled = false startCalled = false closed = false
+            recording = .None healthTimer = 0 focusCookie = 0 selecting = portal.NoCancel() starting = portal.NoCancel()
+            lost = cells.NewSignal0()
+        })
+    }
+}
+
+/// Returns a number option, or the fallback when it is missing or of another type.
+fn numberOption(options sinty.Variant, name String, fallback u32) u32 {
+    const value = options.Lookup(name) else { return fallback }
+    if value.Is("u") { value.Uint32() } else { fallback }
+}
+
+/// Shows screens and windows to the applications the user allows.
+struct ScreenCastPortal {
+    bus Option<sinty.Bus>
+    Manager CaptureManager
+    chooser SourceChooser
+    sessions cells.Cell<col.Map<castSession>>
+    requests cells.Cell<col.Map<PortalRequest>>
+
+    fn Clone(self) ScreenCastPortal {
+        ScreenCastPortal {
+            bus = shareBus(self.bus) Manager = self.Manager.Clone() chooser = self.chooser.Clone() sessions = self.sessions.Clone()
+            requests = self.requests.Clone()
+        }
+    }
+
+    fn CursorModes(self) u32 { if self.Manager.AvailableTypes() != 0 { 3 } else { 0 } }
+
+    fn lookup(self, handle String) Option<castSession> {
+        cells.Read(self.sessions, fn(all col.Map<castSession>) Option<castSession> capture(handle) { col.Get<castSession>(all, handle) })
+    }
+
+    fn keep(self, handle String, session castSession) void {
+        self.sessions.Edit(fn(&all col.Map<castSession>) void capture(handle, session) { all.Set(handle, session.Clone()) })
+    }
+
+    /// Makes the session of another portal, which exports it itself; lost runs when the capture breaks.
+    fn AdoptSession(self, handle String, $lost fn() void) void {
+        const session = newCastSession()
+        discard cells.Read(session.state, fn(state castState) cells.Signal0 { state.lost.Clone() }).Connect($lost)
+        self.keep(handle, session)
+    }
+
+    fn HasSources(self, handle String) bool {
+        const session = self.lookup(handle) else { return false }
+        !session.isClosed() && session.sourceId() != ""
+    }
+
+    /// Returns the screen of a session, or nothing when it shows a window or nothing yet.
+    fn MonitorSource(self, handle String) Option<String> {
+        const session = self.lookup(handle) else { return .None }
+        if session.isClosed() || session.sourceType() != portal.ScreencastSourceMonitor() { return .None }
+        const id = session.sourceId()
+        if id == "" { .None } else { .Some(id) }
+    }
+
+    fn CreateSession(self, handle String) u32 {
+        if self.lookup(handle).IsSome() { return 2 }
+        const session = newCastSession()
+        self.keep(handle, session)
+        const bus = self.bus else { return 0 }
+        const owner = self.Clone()
+        const path = text.Copy(handle)
+        const xml = interfaceXml(sessionInterface(), methodXml("Close", "") + "<signal name='Closed'/>" + versionXml())
+        const exported = bus.Export(handle, xml, sessionInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner, $path) {
+            if answerProperties(call, parameters, versionOf(1)) { return }
+            owner.CloseSession(path)
+            call.ReturnEmpty()
+        }) else problem {
+            warn("ScreenCastPortal: register session object: " + problem)
+            self.sessions.Edit(fn(&all col.Map<castSession>) void capture(handle) { discard all.Remove(handle) })
+            return 2
+        }
+        keepHandle(handle, $exported)
+        const announcer = bus.Share()
+        const name = text.Copy(handle)
+        discard cells.Read(session.state, fn(state castState) cells.Signal0 { state.lost.Clone() }).Connect(fn() void capture($announcer, $name) {
+            announcer.Emit(name, sessionInterface(), "Closed", sinty.VariantTuple0())
+        })
+        0
+    }
+
+    fn beginRequest(self, handle String) Option<PortalRequest> {
+        const known = cells.Read(self.requests, fn(all col.Map<PortalRequest>) bool capture(handle) { all.Has(handle) })
+        if known { return .None }
+        const request = NewPortalRequest(shareBus(self.bus), handle)
+        self.requests.Edit(fn(&all col.Map<PortalRequest>) void capture(handle, request) { all.Set(handle, request.Clone()) })
+        const requests = self.requests.Clone()
+        const path = text.Copy(handle)
+        discard request.Cancel.OnCancelled(fn() void capture($requests, $path) {
+            requests.Edit(fn(&all col.Map<PortalRequest>) void capture(path) { discard all.Remove(path) })
+        })
+        .Some(request)
+    }
+
+    fn endRequest(self, handle String, request PortalRequest) void {
+        request.Unexport()
+        self.requests.Edit(fn(&all col.Map<PortalRequest>) void capture(handle) { discard all.Remove(handle) })
+    }
+
+    /// Stops what a request waits for.
+    fn CloseRequest(self, handle String) void {
+        const found = cells.Read(self.requests, fn(all col.Map<PortalRequest>) Option<PortalRequest> capture(handle) {
+            col.Get<PortalRequest>(all, handle)
+        })
+        const request = found else { return }
+        request.Cancel.Cancel()
+        self.endRequest(handle, request)
+    }
+
+    fn SelectSources(self, handle String, sessionHandle String, options sinty.Variant) u32 {
+        const session = self.lookup(sessionHandle) else { return 2 }
+        const refused = cells.Change(session.state, fn(&state castState) bool {
+            const before = state.closed || state.selectCalled
+            if !state.closed { state.selectCalled = true }
+            before
+        })
+        if refused { return 2 }
+        const request = self.beginRequest(handle) else { return 2 }
+        const cancel = request.Cancel.Clone()
+        session.change(fn(&state castState) void capture(cancel) { state.selecting = cancel.Clone() })
+        const response = self.choose(session, cancel, options)
+        session.change(fn(&state castState) void { state.selecting = portal.NoCancel() })
+        self.endRequest(handle, request)
+        response
+    }
+
+    fn choose(self, session castSession, cancel portal.Cancel, options sinty.Variant) u32 {
+        const requested = numberOption(options, "types", portal.ScreencastSourceMonitor()) & self.Manager.AvailableTypes()
+        const cursorMode = numberOption(options, "cursor_mode", portal.ScreencastCursorHidden())
+        if requested == 0 || (cursorMode != portal.ScreencastCursorHidden() && cursorMode != portal.ScreencastCursorEmbedded()) { return 2 }
+        const sources = self.Manager.Sources(requested)
+        if sources.Len() == 0 {
+            note("ScreenCastPortal: no sources are currently available")
+            return 2
+        }
+        const choice = self.chooser.Choose(sources, cancel)
+        if cancel.IsCancelled() { return 1 }
+        if session.isClosed() { return 2 }
+        match choice {
+            Cancelled: 1
+            Failed: 2
+            Selected(selection): {
+                var offered = false
+                sources.Each(fn(index i32, source portal.ScreenCastSource) void capture(selection, requested, &offered) {
+                    discard index
+                    if source.SourceType == selection.SourceType && source.SourceId == selection.SourceId && (requested & source.SourceType) != 0 {
+                        offered = true
+                    }
+                })
+                if !offered { return 2 }
+                session.change(fn(&state castState) void capture(selection, cursorMode) {
+                    state.sourceType = selection.SourceType
+                    state.sourceId = text.Copy(selection.SourceId)
+                    state.cursorMode = cursorMode
+                })
+                0
+            }
+        }
+    }
+
+    fn Start(self, handle String, sessionHandle String, appId String) PortalAnswer {
+        const session = self.lookup(sessionHandle) else { return answered(2) }
+        const refused = cells.Change(session.state, fn(&state castState) bool {
+            const before = state.closed || state.startCalled || state.sourceId == ""
+            if !before { state.startCalled = true }
+            before
+        })
+        if refused { return answered(2) }
+        const embedded = cells.Read(session.state, fn(state castState) bool { state.cursorMode == portal.ScreencastCursorEmbedded() })
+        const recording = self.Manager.Create(session.sourceType(), session.sourceId(), embedded) else { return answered(2) }
+        session.change(fn(&state castState) void capture(recording) { state.recording = .Some(recording.Clone()) })
+        const request = self.beginRequest(handle) else {
+            session.stopRecording()
+            return answered(2)
+        }
+        const cancel = request.Cancel.Clone()
+        session.change(fn(&state castState) void capture(cancel) { state.starting = cancel.Clone() })
+        const stopping = recording.Clone()
+        const watch = cancel.OnCancelled(fn() void capture($stopping) { stopping.Stop() })
+        var ticks = 0
+        while ticks <= 500 && !session.isClosed() && !cancel.IsCancelled() && !recording.Failed() && recording.NodeId() == noNode() {
+            fibers.Sleep(10)
+            ticks += 1
+        }
+        cancel.Disconnect(watch)
+        session.change(fn(&state castState) void { state.starting = portal.NoCancel() })
+        self.endRequest(handle, request)
+
+        if cancel.IsCancelled() {
+            session.stopRecording()
+            return answered(1)
+        }
+        if session.isClosed() || session.recording().IsNone() || recording.Failed() {
+            session.stopRecording()
+            return answered(2)
+        }
+        const node = recording.NodeId()
+        if node == noNode() {
+            warn("ScreenCastPortal: timed out waiting for PipeWire node id")
+            session.stopRecording()
+            return answered(2)
+        }
+
+        var streams = sinty.NewVariantBuilder("a(ua{sv})")
+        streams.Add(sinty.VariantTuple2(sinty.VariantUint32(node), oneResult("source_type", sinty.VariantUint32(session.sourceType()))))
+        self.watchHealth(sessionHandle, session)
+        self.beginPresenting(session, appId)
+        answeredWith(0, oneResult("streams", streams.End()))
+    }
+
+    /// Ends the session when its capture breaks.
+    fn watchHealth(self, handle String, session castSession) void {
+        const owner = self.Clone()
+        const watched = session.Clone()
+        const path = text.Copy(handle)
+        const timer = sit.AddTimeout(sit.PriorityDefault(), 250, fn() bool capture($owner, $watched, $path) {
+            if watched.isClosed() { return false }
+            const recording = watched.recording() else { return false }
+            if !recording.Failed() { return true }
+            watched.change(fn(&state castState) void { state.healthTimer = 0 })
+            cells.Read(watched.state, fn(state castState) cells.Signal0 { state.lost.Clone() }).Emit()
+            owner.CloseSession(path)
+            false
+        })
+        session.change(fn(&state castState) void capture(timer) { state.healthTimer = timer })
+    }
+
+    /// Tells the focus service that a screen is shown, so it keeps notifications quiet.
+    fn beginPresenting(self, session castSession, appId String) void {
+        const bus = self.bus else { return }
+        const connection = bus.Share()
+        const presenting = session.Clone()
+        const name = if appId != "" { text.Copy(appId) } else { "screen-cast" }
+        fibers.Start(fn() void capture($connection, $presenting, $name) {
+            const asked = sinty.VariantTuple1(sinty.VariantText(name))
+            const reply = askBus(connection, "dev.sinty.Focus", "/dev/sinty/Focus", "dev.sinty.Focus1", "BeginPresenting", asked, 2, 2000) else problem {
+                sit.Debug("", "ScreenCastPortal: Focus is not available: " + problem)
+                return
+            }
+            const cookie = reply.At(0).Uint32()
+            if presenting.isClosed() {
+                endPresenting(connection, cookie)
+                return
+            }
+            presenting.change(fn(&state castState) void capture(cookie) { state.focusCookie = cookie })
+        })
+    }
+
+    /// Ends a session: nothing is captured and nothing waits for it any more.
+    fn CloseSession(self, handle String) void {
+        const session = self.lookup(handle) else { return }
+        const already = cells.Change(session.state, fn(&state castState) bool {
+            const before = state.closed
+            state.closed = true
+            before
+        })
+        if already { return }
+        cells.Read(session.state, fn(state castState) portal.Cancel { state.selecting.Clone() }).Cancel()
+        cells.Read(session.state, fn(state castState) portal.Cancel { state.starting.Clone() }).Cancel()
+        const timer = cells.Change(session.state, fn(&state castState) u32 { replace state.healthTimer with 0 })
+        if timer != 0 { discard sit.RemoveSource(timer) }
+        session.stopRecording()
+        const cookie = cells.Change(session.state, fn(&state castState) u32 { replace state.focusCookie with 0 })
+        match self.bus {
+            Some(bus): { if cookie != 0 { endPresenting(bus, cookie) } }
+            None: {}
+        }
+        dropHandle(handle)
+        self.sessions.Edit(fn(&all col.Map<castSession>) void capture(handle) { discard all.Remove(handle) })
+    }
+
+    fn answer(self, call sinty.Invocation, parameters sinty.Variant) void {
+        if call.Interface == "org.freedesktop.DBus.Properties" {
+            var values = sinty.NewVariantBuilder("a{sv}")
+            values.AddEntry("AvailableSourceTypes", sinty.VariantUint32(self.Manager.AvailableTypes()))
+            values.AddEntry("AvailableCursorModes", sinty.VariantUint32(self.CursorModes()))
+            values.AddEntry("version", sinty.VariantUint32(3))
+            discard answerProperties(call, parameters, values.End())
+            return
+        }
+        const handle = parameters.At(0).Text()
+        const session = parameters.At(1).Text()
+        if call.Method == "CreateSession" {
+            answered(self.CreateSession(session)).Give(call)
+            return
+        }
+        if call.Method == "SelectSources" {
+            answered(self.SelectSources(handle, session, parameters.At(3))).Give(call)
+            return
+        }
+        self.Start(handle, session, parameters.At(2).Text()).Give(call)
+    }
+
+    fn Register(self) void {
+        const bus = self.bus else { return }
+        const owner = self.Clone()
+        discard serve(bus, portalPath(), screencastXml(), screencastInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) {
+            owner.answer(call, parameters)
+        })
+    }
+}
+
+fn endPresenting(bus sinty.Bus, cookie u32) void {
+    const parameters = sinty.VariantTuple1(sinty.VariantUint32(cookie))
+    bus.CallWith("dev.sinty.Focus", "/dev/sinty/Focus", "dev.sinty.Focus1", "EndPresenting", parameters, 2, 2000, fn(reply Option<sinty.Variant>, failure String) void {
+        discard reply
+        discard failure
+    })
+}
+
+fn NewScreenCastPortal($bus Option<sinty.Bus>, $manager CaptureManager, $chooser SourceChooser) ScreenCastPortal {
+    ScreenCastPortal {
+        bus = bus Manager = manager chooser = chooser sessions = cells.NewCell(col.NewMap<castSession>())
+        requests = cells.NewCell(col.NewMap<PortalRequest>())
+    }
+}

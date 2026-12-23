@@ -7,7 +7,7 @@
 
 #include <errno.h>
 
-#include <spa/utils/defs.h>
+#include "../spa/utils/defs.h"
 
 #ifdef __cplusplus
 extern "C" {

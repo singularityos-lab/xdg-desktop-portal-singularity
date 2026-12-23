@@ -5,8 +5,8 @@
 #ifndef SPA_BUFFER_H
 #define SPA_BUFFER_H
 
-#include <spa/utils/defs.h>
-#include <spa/buffer/meta.h>
+#include "../utils/defs.h"
+#include "meta.h"
 
 #ifdef __cplusplus
 extern "C" {

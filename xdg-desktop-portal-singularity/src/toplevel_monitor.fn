@@ -1,0 +1,89 @@
+package main
+
+import sit
+import std.text
+import texts
+
+extern c fn monitorNew() *void as toplevel_monitor_new
+extern c fn monitorIsConnected(monitor *void) bool as toplevel_monitor_is_connected
+extern c fn monitorConnect(monitor *void) bool as toplevel_monitor_connect
+extern c fn monitorFd(monitor *void) i32 as toplevel_monitor_fd
+extern c fn monitorReady(monitor *void, condition u32) bool as toplevel_monitor_ready
+extern c fn monitorTakeChanged(monitor *void) bool as toplevel_monitor_take_changed
+extern c fn monitorListAppIds(monitor *void, found extern c fn(*void, *const u8) void, user *void) void as toplevel_monitor_list_app_ids
+
+struct monitorState {
+    pointer *void
+    changed Option<fn() void>
+    listed texts.List
+}
+
+@threadlocal
+var toplevels monitorState = monitorState { pointer = null<*void>() changed = .None listed = texts.NewList() }
+
+fn toplevelPointer() *void {
+    toplevels.Edit(fn(&state monitorState) *void {
+        // SAFETY: the monitor is made once and lives as long as the program.
+        unsafe { if pointerAddress(state.pointer) == 0 { state.pointer = monitorNew() } }
+        state.pointer
+    })
+}
+
+fn toplevelsChanged() void {
+    const handler = toplevels.Edit(fn(&state monitorState) Option<fn() void> { replace state.changed with .None }) else { return }
+    handler()
+    var pending Option<fn() void> = .Some(handler)
+    toplevels.Edit(fn(&state monitorState) void capture(&pending) {
+        if state.changed.IsNone() { state.changed = replace pending with .None }
+    })
+}
+
+/// Calls the handler whenever a window opens, closes or changes its application.
+fn OnToplevelsChanged($handler fn() void) void {
+    var pending Option<fn() void> = .Some(handler)
+    toplevels.Edit(fn(&state monitorState) void capture(&pending) { state.changed = replace pending with .None })
+}
+
+/// Asks the compositor for its windows; false when it does not list them.
+fn ConnectToplevels() bool {
+    const monitor = toplevelPointer()
+    // SAFETY: the monitor lives as long as the program.
+    unsafe {
+        if monitorIsConnected(monitor) { return true }
+        if !monitorConnect(monitor) { return false }
+        const descriptor = monitorFd(monitor)
+        discard sit.AddFd(sit.PriorityDefault(), descriptor, 25, fn(ready u32) bool { toplevelsReady(ready) })
+        if monitorTakeChanged(monitor) { toplevelsChanged() }
+    }
+    true
+}
+
+fn toplevelsReady(ready u32) bool {
+    const monitor = toplevelPointer()
+    var alive = false
+    var changed = false
+    // SAFETY: the monitor lives as long as the program.
+    unsafe {
+        alive = monitorReady(monitor, ready)
+        changed = monitorTakeChanged(monitor)
+    }
+    if changed { toplevelsChanged() }
+    alive
+}
+
+extern c fn toplevelFound(user *void, appId *const u8) void as singularity_portal_toplevel_found {
+    discard user
+    var name = ""
+    // SAFETY: the id is lent until this callback returns.
+    unsafe { name = texts.TextFromPointer(appId) }
+    toplevels.Edit(fn(&state monitorState) void capture(name) { state.listed.Append(text.Copy(name)) })
+}
+
+/// Lists the applications with an open window, each once.
+fn ToplevelAppIds() texts.List {
+    const monitor = toplevelPointer()
+    toplevels.Edit(fn(&state monitorState) void { state.listed = texts.NewList() })
+    // SAFETY: the callback keeps nothing it is lent.
+    unsafe { monitorListAppIds(monitor, toplevelFound, null<*void>()) }
+    toplevels.Edit(fn(&state monitorState) texts.List { replace state.listed with texts.NewList() })
+}

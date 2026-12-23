@@ -5,12 +5,12 @@
 #ifndef PIPEWIRE_CLIENT_H
 #define PIPEWIRE_CLIENT_H
 
-#include <spa/utils/defs.h>
-#include <spa/param/param.h>
+#include "../spa/utils/defs.h"
+#include "../spa/param/param.h"
 
-#include <pipewire/type.h>
-#include <pipewire/proxy.h>
-#include <pipewire/permission.h>
+#include "type.h"
+#include "proxy.h"
+#include "permission.h"
 
 #ifdef __cplusplus
 extern "C" {

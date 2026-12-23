@@ -1,0 +1,119 @@
+package main
+
+import sinty
+
+fn ushInterface() String { "dev.sinty.ush.Portal1" }
+
+fn promptLimit() i32 { 300000 }
+
+fn failedError() String { "org.freedesktop.DBus.Error.Failed" }
+
+fn ushXml() String {
+    const question = inArgument("s", "title") + inArgument("s", "body")
+    interfaceXml(
+        ushInterface(),
+        methodXml(
+            "ShowPermission", inArgument("s", "category") + inArgument("s", "resource") + inArgument("s", "reason") + outArgument("s", "decision")
+        ) + methodXml("ShowConfirm", question + outArgument("b", "confirmed")) +
+            methodXml("ShowChoice", question + inArgument("s", "allow_label") + inArgument("s", "block_label") + outArgument("b", "allowed")) +
+            methodXml("AllowApp", inArgument("s", "app_name")) + methodXml("DenyApp", inArgument("s", "app_name")) +
+            methodXml("IsAppTrusted", inArgument("s", "app_name") + outArgument("b", "result"))
+    )
+}
+
+fn askShell(bus sinty.Bus, method String, parameters sinty.Variant) Result<sinty.Variant, String> {
+    askBus(bus, "dev.sinty.desktop", "/dev/sinty/Shell", "dev.sinty.Shell", method, parameters, 0, promptLimit())
+}
+
+fn showConfirm(bus sinty.Bus, title String, body String) bool {
+    const reply = askShell(bus, "ShowConfirm", sinty.VariantTuple2(sinty.VariantText(title), sinty.VariantText(body))) else problem {
+        warn("ush portal: show_confirm failed: " + problem)
+        return false
+    }
+    reply.At(0).Bool()
+}
+
+fn showChoice(bus sinty.Bus, title String, body String, allowLabel String, blockLabel String) bool {
+    var asked = sinty.NewVariantBuilder("r")
+    asked.Add(sinty.VariantText(title))
+    asked.Add(sinty.VariantText(body))
+    asked.Add(sinty.VariantText(allowLabel))
+    asked.Add(sinty.VariantText(blockLabel))
+    const reply = askBus(
+        bus, "dev.sinty.desktop", "/dev/sinty/Shell/Choice", "dev.sinty.Shell.Choice", "ShowChoice", asked.End(), 0, promptLimit()
+    ) else problem {
+        warn("ush portal: show_choice unavailable, using show_confirm: " + problem)
+        return showConfirm(bus, title, body + "\n\n" + allowLabel + ": Confirm")
+    }
+    reply.At(0).Bool()
+}
+
+fn showPermission(bus sinty.Bus, category String, resource String, reason String) String {
+    const asked = sinty.VariantTuple3(sinty.VariantText(category), sinty.VariantText(resource), sinty.VariantText(reason))
+    const reply = askShell(bus, "ShowPermission", asked) else problem {
+        warn("ush portal: failed to call desktop shell: " + problem)
+        return "deny"
+    }
+    reply.At(0).Text()
+}
+
+fn askBroker(bus sinty.Bus, method String, appName String) Result<sinty.Variant, String> {
+    bus.CallSync(
+        "dev.sinty.ush.Broker", "/dev/sinty/ush/Broker", "dev.sinty.ush.Broker1", method, sinty.VariantTuple1(sinty.VariantText(appName)), -1
+    )
+}
+
+fn tellBroker(call sinty.Invocation, bus sinty.Bus, method String, name String, appName String) void {
+    match askBroker(bus, method, appName) {
+        Ok(_): call.ReturnEmpty()
+        Err(problem): {
+            warn("ush portal: " + name + " failed: " + problem)
+            call.Fail(failedError(), problem)
+        }
+    }
+}
+
+fn appTrusted(bus sinty.Bus, appName String) bool {
+    const reply = askBroker(bus, "IsAppTrusted", appName) else problem {
+        warn("ush portal: is_app_trusted failed: " + problem)
+        return false
+    }
+    reply.At(0).Bool()
+}
+
+fn answerUsh(call sinty.Invocation, bus sinty.Bus, parameters sinty.Variant) void {
+    const first = parameters.At(0).Text()
+    if call.Method == "ShowPermission" {
+        const decision = showPermission(bus, first, parameters.At(1).Text(), parameters.At(2).Text())
+        call.Return(sinty.VariantTuple1(sinty.VariantText(decision)))
+        return
+    }
+    if call.Method == "ShowConfirm" {
+        call.Return(sinty.VariantTuple1(sinty.VariantBool(showConfirm(bus, first, parameters.At(1).Text()))))
+        return
+    }
+    if call.Method == "ShowChoice" {
+        const allowed = showChoice(bus, first, parameters.At(1).Text(), parameters.At(2).Text(), parameters.At(3).Text())
+        call.Return(sinty.VariantTuple1(sinty.VariantBool(allowed)))
+        return
+    }
+    if call.Method == "AllowApp" {
+        tellBroker(call, bus, "AllowApp", "allow_app", first)
+        return
+    }
+    if call.Method == "DenyApp" {
+        tellBroker(call, bus, "DenyApp", "deny_app", first)
+        return
+    }
+    call.Return(sinty.VariantTuple1(sinty.VariantBool(appTrusted(bus, first))))
+}
+
+/// Hands the questions of the sandboxed shell to the desktop, which can draw them above everything.
+fn registerUshPortal(bus sinty.Bus) void {
+    const held = bus.Share()
+    const done = serve(
+        bus, "/dev/sinty/ush/Portal", ushXml(), ushInterface(),
+        fn(call sinty.Invocation, parameters sinty.Variant) void capture($held) { answerUsh(call, held, parameters) }
+    )
+    if done { note("PortalApplication: ush portal registered.") }
+}

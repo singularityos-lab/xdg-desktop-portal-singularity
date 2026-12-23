@@ -5,7 +5,7 @@
 #ifndef PIPEWIRE_KEYS_H
 #define PIPEWIRE_KEYS_H
 
-#include <pipewire/utils.h>
+#include "utils.h"
 
 #ifdef __cplusplus
 extern "C" {

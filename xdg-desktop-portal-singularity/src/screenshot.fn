@@ -1,0 +1,81 @@
+package main
+
+import sinty
+import sit.gio
+import std.format
+import std.text
+import texts
+
+fn screenshotInterface() String { "org.freedesktop.impl.portal.Screenshot" }
+
+fn screenshotXml() String {
+    const arguments = inArgument("o", "handle") + inArgument("s", "app_id") + inArgument("s", "parent_window") +
+        inArgument("a{sv}", "options") + responseArguments()
+    interfaceXml(screenshotInterface(), methodXml("Screenshot", arguments) + methodXml("PickColor", arguments))
+}
+
+/// Takes a picture of the screen, or of the area the user draws, with the program of the desktop.
+fn takeScreenshot(options sinty.Variant) PortalAnswer {
+    const interactive = options.LookupBool("interactive", false)
+    const path = gio.GetTmpDir() + "/singularity-screenshot-" + format.I32(gio.CurrentProcessId()) + ".png"
+    note("ScreenshotPortal: interactive=" + (if interactive { "true" } else { "false" }) + " path=" + path)
+    var argv = texts.NewList()
+    argv.Append(CompanionProgram("singularity-screenshot"))
+    if interactive {
+        var picker = texts.NewList()
+        picker.Append(CompanionProgram("singularity-region-picker"))
+        const picked = RunProgram(picker, true, sinty.CurrentEnvironment()) else problem { return screenshotFailed(problem) }
+        const region = texts.TrimSpace(picked.Output)
+        if picked.Code != 0 || region == "" { return answered(1) }
+        argv.Append("-g")
+        argv.Append(region)
+    }
+    argv.Append(text.Copy(path))
+    const taken = RunProgram(argv, false, sinty.CurrentEnvironment()) else problem { return screenshotFailed(problem) }
+    if taken.Code != 0 {
+        return screenshotFailed(
+            if taken.Code < 0 { "Child process killed by signal" } else { "Child process exited with code " + format.I32(taken.Code) }
+        )
+    }
+    if !gio.FileTest(path, gio.FileTestExists()) {
+        note("ScreenshotPortal: failed, status=true")
+        return answered(2)
+    }
+    note("ScreenshotPortal: saved " + path)
+    answeredWith(0, oneResult("uri", sinty.VariantText(fileUri(path))))
+}
+
+fn screenshotFailed(problem String) PortalAnswer {
+    warn("ScreenshotPortal: " + problem)
+    answered(2)
+}
+
+/// Returns a channel of a color such as #3584e4, from 0 to 1.
+fn colorChannel(color String, at u64) f64 {
+    const value = texts.ParseUnsigned(texts.Slice(color, at, at + 2), 16, 8) else { return 0.0 }
+    f64.From(value) / 255.0
+}
+
+/// Lets the user pick a color of the screen with hyprpicker.
+fn pickColor() PortalAnswer {
+    var argv = texts.NewList()
+    argv.Append("hyprpicker")
+    const picked = RunProgram(argv, true, sinty.CurrentEnvironment()) else problem {
+        warn("ScreenshotPortal: pick_color failed: " + problem)
+        return answered(2)
+    }
+    if picked.Code != 0 || picked.Output == "" { return answered(1) }
+    const color = texts.TrimSpace(picked.Output)
+    const known = text.StartsWith(color, "#") && text.ByteLen(color) >= 7
+    const red = if known { colorChannel(color, 1) } else { 0.0 }
+    const green = if known { colorChannel(color, 3) } else { 0.0 }
+    const blue = if known { colorChannel(color, 5) } else { 0.0 }
+    answeredWith(0, oneResult("color", sinty.VariantTuple3(sinty.VariantDouble(red), sinty.VariantDouble(green), sinty.VariantDouble(blue))))
+}
+
+fn registerScreenshotPortal(bus sinty.Bus) void {
+    discard serve(bus, portalPath(), screenshotXml(), screenshotInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void {
+        const answer = if call.Method == "Screenshot" { takeScreenshot(parameters.At(3)) } else { pickColor() }
+        answer.Give(call)
+    })
+}

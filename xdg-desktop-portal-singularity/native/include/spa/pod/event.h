@@ -5,7 +5,7 @@
 #ifndef SPA_EVENT_H
 #define SPA_EVENT_H
 
-#include <spa/pod/pod.h>
+#include "pod.h"
 
 #ifdef __cplusplus
 extern "C" {

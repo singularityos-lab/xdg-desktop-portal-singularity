@@ -50,7 +50,7 @@ fn lockdownValues(settings Option<gio.Settings>) sinty.Variant {
 
 /// Returns the desktop settings when they hold a key.
 fn desktopSettingsWith(key String) Option<gio.Settings> {
-    if !gio.SchemaInstalled("dev.sinty.desktop") || !gio.SchemaHasKey("dev.sinty.desktop", key) return .None
+    if !gio.SchemaInstalled("dev.sinty.desktop") || !gio.SchemaHasKey("dev.sinty.desktop", key) { return .None }
     .Some(gio.NewSettings("dev.sinty.desktop"))
 }
 
@@ -59,7 +59,7 @@ fn announceLockdown(bus sinty.Bus, settings gio.Settings, key String) void {
     if key == locationKey() { property = "disable-location" }
     if key == cameraKey() { property = "disable-camera" }
     if key == microphoneKey() { property = "disable-microphone" }
-    if property == "" return
+    if property == "" { return }
     var none = sinty.NewVariantBuilder("as")
     bus.Emit(
         portalPath(), "org.freedesktop.DBus.Properties", "PropertiesChanged",

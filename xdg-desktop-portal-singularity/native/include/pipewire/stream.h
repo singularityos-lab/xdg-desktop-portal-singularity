@@ -237,10 +237,10 @@ extern "C" {
  */
 struct pw_stream;
 
-#include <spa/buffer/buffer.h>
-#include <spa/param/param.h>
-#include <spa/pod/command.h>
-#include <spa/pod/event.h>
+#include "../spa/buffer/buffer.h"
+#include "../spa/param/param.h"
+#include "../spa/pod/command.h"
+#include "../spa/pod/event.h"
 
 /** \enum pw_stream_state The state of a stream */
 enum pw_stream_state {
@@ -410,7 +410,7 @@ struct pw_time {
 					  *  of samples available for the current quantum. Since 1.1.0 */
 };
 
-#include <pipewire/port.h>
+#include "port.h"
 
 /** Events for a stream. These events are always called from the mainloop
  * unless explicitly documented otherwise. */

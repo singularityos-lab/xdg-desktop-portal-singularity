@@ -22,7 +22,7 @@ extern "C" {
 /** A main loop object */
 struct pw_main_loop;
 
-#include <pipewire/loop.h>
+#include "loop.h"
 
 /** Events of the main loop */
 struct pw_main_loop_events {

@@ -35,12 +35,17 @@ fn serve(bus sinty.Bus, path String, xml String, iface String, $handle fn(sinty.
         warn("PortalApplication: failed to register portals: " + problem)
         return false
     }
+    keepServed($exported)
+    true
+}
+
+/// Keeps an object on the bus as long as the daemon runs.
+fn keepServed($exported own sinty.Export) void {
     var pending Option<own sinty.Export> = .Some($exported)
     served.Edit(fn(&all col.Vec<own sinty.Export>) void capture(&pending) {
         const object = replace pending with .None else { return }
         all.Push($object)
     })
-    true
 }
 
 /// Returns an empty dictionary of values.
@@ -70,7 +75,7 @@ fn answeredWith(response u32, $results sinty.Variant) PortalAnswer { PortalAnswe
 
 /// Answers the calls of the Properties interface from a dictionary; false when the call is another one.
 fn answerProperties(call sinty.Invocation, parameters sinty.Variant, values sinty.Variant) bool {
-    if call.Interface != "org.freedesktop.DBus.Properties" return false
+    if call.Interface != "org.freedesktop.DBus.Properties" { return false }
     if call.Method == "GetAll" {
         call.ReturnPropertiesAll(values)
         return true
@@ -108,4 +113,20 @@ fn versionXml() String { "<property name='version' type='u' access='read'/>" }
 fn textOption(options sinty.Variant, name String) String {
     const value = options.Lookup(name) else { return "" }
     if value.Is("s") { value.Text() } else { "" }
+}
+
+/// Calls another program and pauses until it answers; flags are those of a D-Bus call.
+fn askBus(
+    bus sinty.Bus, name String, path String, iface String, method String, parameters sinty.Variant, flags u32, limit i32
+) Result<sinty.Variant, String> {
+    fibers.Await<Result<sinty.Variant, String>>(
+        fn(answer fibers.Answer<Result<sinty.Variant, String>>) void capture(bus, name, path, iface, method, parameters, flags, limit) {
+            const give = answer.Clone()
+            bus.CallWith(name, path, iface, method, parameters, flags, limit, fn(reply Option<sinty.Variant>, failure String) void capture($give) {
+                match reply {
+                    Some(value): give.Give(.Ok(value.Copy()))
+                    None: give.Give(.Err(text.Copy(failure)))
+                }
+            })
+        })
 }

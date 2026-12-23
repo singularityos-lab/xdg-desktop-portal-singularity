@@ -5,7 +5,7 @@
 #ifndef SPA_COMMAND_NODE_H
 #define SPA_COMMAND_NODE_H
 
-#include <spa/pod/command.h>
+#include "../pod/command.h"
 
 #ifdef __cplusplus
 extern "C" {

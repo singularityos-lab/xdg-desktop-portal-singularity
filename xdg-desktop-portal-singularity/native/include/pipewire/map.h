@@ -8,8 +8,8 @@
 #include <string.h>
 #include <errno.h>
 
-#include <spa/utils/defs.h>
-#include <pipewire/array.h>
+#include "../spa/utils/defs.h"
+#include "array.h"
 
 #ifdef __cplusplus
 extern "C" {

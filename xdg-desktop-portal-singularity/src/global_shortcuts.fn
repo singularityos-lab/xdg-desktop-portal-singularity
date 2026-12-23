@@ -1,0 +1,375 @@
+package main
+
+import singularity.portal
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sit.gio
+import std.text
+import texts
+
+fn shortcutsKey() String { "portal-global-shortcuts" }
+
+fn shortcutsInterface() String { "org.freedesktop.impl.portal.GlobalShortcuts" }
+
+fn bridgeInterface() String { "dev.sinty.portal.GlobalShortcuts" }
+
+fn shortcutsXml() String {
+    const session = inArgument("o", "session_handle")
+    const timed = "<arg type='o' name='session_handle'/><arg type='s' name='shortcut_id'/><arg type='t' name='timestamp'/>" +
+        "<arg type='a{sv}' name='options'/>"
+    interfaceXml(
+        shortcutsInterface(),
+        methodXml(
+            "CreateSession",
+            inArgument("o", "handle") + session + inArgument("s", "app_id") + inArgument("a{sv}", "options") + responseArguments()
+        ) +
+            methodXml(
+                "BindShortcuts",
+                inArgument("o", "handle") + session + inArgument("a(sa{sv})", "shortcuts") + inArgument("s", "parent_window") +
+                    inArgument("a{sv}", "options") + responseArguments()
+            ) + methodXml("ListShortcuts", inArgument("o", "handle") + session + responseArguments()) +
+            methodXml("ConfigureShortcuts", session + inArgument("s", "parent_window") + inArgument("a{sv}", "options")) +
+            "<signal name='Activated'>" + timed + "</signal><signal name='Deactivated'>" + timed + "</signal>" +
+            "<signal name='ShortcutsChanged'><arg type='o' name='session_handle'/><arg type='a(sa{sv})' name='shortcuts'/></signal>" +
+            versionXml()
+    )
+}
+
+struct shortcutStoreState {
+    settings Option<gio.Settings>
+    memory col.Vec<StoredShortcut>
+    changed cells.Signal0
+}
+
+/// Keeps the shortcuts the user allowed, in the settings of the desktop or in memory.
+struct ShortcutStore {
+    state cells.Cell<shortcutStoreState>
+
+    fn Clone(self) ShortcutStore { ShortcutStore { state = self.state.Clone() } }
+
+    fn settings(self) Option<gio.Settings> {
+        cells.Read(self.state, fn(state shortcutStoreState) Option<gio.Settings> { shareSettings(state.settings) })
+    }
+
+    fn signal(self) cells.Signal0 { cells.Read(self.state, fn(state shortcutStoreState) cells.Signal0 { state.changed.Clone() }) }
+
+    fn OnChanged(self, $handler fn() void) void { discard self.signal().Connect($handler) }
+
+    fn All(self) col.Vec<StoredShortcut> {
+        match self.settings() {
+            Some(settings): {
+                const value = sinty.SettingsValue(settings, shortcutsKey()) else { return col.NewVec<StoredShortcut>() }
+                ParseStoredShortcuts(value)
+            }
+            None: cells.Read(self.state, fn(state shortcutStoreState) col.Vec<StoredShortcut> { col.CloneVec<StoredShortcut>(state.memory) })
+        }
+    }
+
+    fn ForApp(self, appId String) col.Vec<StoredShortcut> {
+        var found = col.NewVec<StoredShortcut>()
+        self.All().Each(fn(index i32, shortcut StoredShortcut) void capture(appId, &found) {
+            discard index
+            if shortcut.AppId == appId { found.Push(shortcut.Clone()) }
+        })
+        found
+    }
+
+    fn Find(self, appId String, id String) Option<StoredShortcut> { findShortcut(self.All(), appId, id) }
+
+    /// Adds shortcuts, in the place of those with the same id.
+    fn Add(self, added col.Vec<StoredShortcut>) void {
+        var merged = col.NewVec<StoredShortcut>()
+        self.All().Each(fn(index i32, shortcut StoredShortcut) void capture(added, &merged) {
+            discard index
+            if findShortcut(added, shortcut.AppId, shortcut.Id).IsNone() { merged.Push(shortcut.Clone()) }
+        })
+        added.Each(fn(index i32, shortcut StoredShortcut) void capture(&merged) {
+            discard index
+            merged.Push(shortcut.Clone())
+        })
+        match self.settings() {
+            Some(settings): { discard sinty.SetSettingsValue(settings, shortcutsKey(), SerializeShortcuts(merged)) }
+            None: {
+                const kept = col.CloneVec<StoredShortcut>(merged)
+                var pending Option<col.Vec<StoredShortcut>> = .Some(kept)
+                self.state.Edit(fn(&state shortcutStoreState) void capture(&pending) {
+                    const list = replace pending with .None else { return }
+                    state.memory = list
+                })
+                self.signal().Emit()
+            }
+        }
+    }
+}
+
+fn findShortcut(shortcuts col.Vec<StoredShortcut>, appId String, id String) Option<StoredShortcut> {
+    var index = 0
+    while index < shortcuts.Len() {
+        const shortcut = col.At<StoredShortcut>(shortcuts, index)
+        if shortcut.AppId == appId && shortcut.Id == id { return .Some(shortcut) }
+        index += 1
+    }
+    .None
+}
+
+/// Makes a store that forgets everything when the program ends.
+fn NewMemoryShortcutStore() ShortcutStore {
+    ShortcutStore {
+        state = cells.NewCell(shortcutStoreState { settings = .None memory = col.NewVec<StoredShortcut>() changed = cells.NewSignal0() })
+    }
+}
+
+/// Makes the store of the desktop settings.
+fn NewShortcutStore() ShortcutStore {
+    const store = NewMemoryShortcutStore()
+    const settings = desktopSettingsWith(shortcutsKey()) else { return store }
+    const signal = store.signal()
+    discard settings.OnChanged(shortcutsKey(), fn(key String) void capture($signal) {
+        discard key
+        signal.Emit()
+    })
+    discard settings.GetValue(shortcutsKey())
+    var pending Option<gio.Settings> = .Some(settings)
+    store.state.Edit(fn(&state shortcutStoreState) void capture(&pending) { state.settings = replace pending with .None })
+    store
+}
+
+struct shortcutSession {
+    session PortalSession
+    bound texts.List
+
+    fn Clone(self) shortcutSession { shortcutSession { session = self.session.Clone() bound = self.bound.Copy() } }
+}
+
+/// Lets applications react to shortcuts while they are in the background.
+struct GlobalShortcutsPortal {
+    bus sinty.Bus
+    store ShortcutStore
+    runner portal.ConsentRunner
+    sessions cells.Cell<col.Map<shortcutSession>>
+
+    fn Clone(self) GlobalShortcutsPortal {
+        GlobalShortcutsPortal {
+            bus = self.bus.Share() store = self.store.Clone() runner = self.runner.Clone() sessions = self.sessions.Clone()
+        }
+    }
+
+    fn lookup(self, handle String) Option<shortcutSession> {
+        cells.Read(self.sessions, fn(all col.Map<shortcutSession>) Option<shortcutSession> capture(handle) {
+            col.Get<shortcutSession>(all, handle)
+        })
+    }
+
+    fn allSessions(self) col.Vec<shortcutSession> {
+        var found = col.NewVec<shortcutSession>()
+        cells.Read(self.sessions, fn(all col.Map<shortcutSession>) bool capture(&found) {
+            all.Each(fn(key String, state shortcutSession) void capture(&found) {
+                discard key
+                found.Push(state.Clone())
+            })
+            true
+        })
+        found
+    }
+
+    fn setBound(self, handle String, bound texts.List) void {
+        self.sessions.Edit(fn(&all col.Map<shortcutSession>) void capture(handle, bound) {
+            discard all.Edit(handle, fn(&state shortcutSession) void capture(bound) { state.bound = bound.Copy() })
+        })
+    }
+
+    fn CreateSession(self, handle String, appId String) void {
+        const session = NewPortalSession(self.bus, handle, appId)
+        const sessions = self.sessions.Clone()
+        const key = text.Copy(handle)
+        session.OnEnded(fn() void capture($sessions, $key) {
+            sessions.Edit(fn(&all col.Map<shortcutSession>) void capture(key) { discard all.Remove(key) })
+        })
+        self.sessions.Edit(fn(&all col.Map<shortcutSession>) void capture(handle, session) {
+            all.Set(handle, shortcutSession { session = session.Clone() bound = texts.NewList() })
+        })
+    }
+
+    fn BindShortcuts(self, handle String, sessionHandle String, shortcuts sinty.Variant) PortalAnswer {
+        const state = self.lookup(sessionHandle) else { return answered(2) }
+        const appId = state.session.AppId()
+
+        var request = portal.NewConsentRequest()
+        request.Kind = "shortcuts"
+        request.AppId = text.Copy(appId)
+        request.AppName = portal.PortalAppName(appId)
+        request.Icon = "input-keyboard-symbolic"
+        request.Title = if request.AppName != "" {
+            gio.StrdupPrintf(tr("Allow %s to Use Global Shortcuts?"), [gio.PrintfS(request.AppName)])
+        } else { tr("Allow an App to Use Global Shortcuts?") }
+        request.Subtitle = tr("Shortcuts work while the app is in the background.")
+        request.Body = tr("Changeable in Settings, Privacy.")
+        request.GrantLabel = tr("Allow")
+
+        var pending = col.NewVec<StoredShortcut>()
+        var index = 0
+        while index < shortcuts.Len() {
+            const spec = shortcuts.At(index)
+            index += 1
+            const id = spec.At(0).Text()
+            if self.store.Find(appId, id).IsSome() continue
+            const described = textOption(spec.At(1), "description")
+            const description = if described != "" { described } else { text.Copy(id) }
+            const accelerator = ShortcutAccelerator(textOption(spec.At(1), "preferred_trigger"))
+            const trigger = ShortcutDescription(accelerator)
+            request.AddItem(portal.NewConsentItem(id, description, if trigger != "" { trigger } else { tr("No key assigned") }))
+            pending.Push(StoredShortcut { AppId = text.Copy(appId) Id = id Description = description Accelerator = accelerator })
+        }
+
+        if pending.Len() > 0 {
+            const asked = NewPortalRequest(.Some(self.bus.Share()), handle)
+            const result = self.runner.Ask(request, asked.Cancel)
+            asked.Unexport()
+            if !result.Granted() && self.store.ForApp(appId).Len() == 0 { return answered(if result.Response == 2 { 2 } else { 1 }) }
+            var accepted = col.NewVec<StoredShortcut>()
+            pending.Each(fn(position i32, shortcut StoredShortcut) void capture(result, &accepted) {
+                discard position
+                if result.Granted() && result.HasSelected(shortcut.Id) { accepted.Push(shortcut.Clone()) }
+            })
+            if accepted.Len() > 0 { self.store.Add(accepted) }
+        }
+
+        var bound = texts.NewList()
+        index = 0
+        while index < shortcuts.Len() {
+            const id = shortcuts.At(index).At(0).Text()
+            index += 1
+            if self.store.Find(appId, id).IsSome() { bound.Append(id) }
+        }
+        self.setBound(sessionHandle, bound)
+        answeredWith(0, oneResult("shortcuts", self.describe(appId, bound)))
+    }
+
+    fn ListShortcuts(self, sessionHandle String) PortalAnswer {
+        const state = self.lookup(sessionHandle) else { return answered(2) }
+        const appId = state.session.AppId()
+        var bound = state.bound.Copy()
+        if bound.Len() == 0 {
+            self.store.ForApp(appId).Each(fn(index i32, shortcut StoredShortcut) void capture(&bound) {
+                discard index
+                bound.Append(text.Copy(shortcut.Id))
+            })
+            self.setBound(sessionHandle, bound)
+        }
+        answeredWith(0, oneResult("shortcuts", self.describe(appId, bound)))
+    }
+
+    /// Tells the sessions of an application that a shortcut was pressed; returns how many there were.
+    fn Activate(self, appId String, shortcutId String) u32 {
+        var count u32 = 0
+        const stamp = u64.From(gio.GetMonotonicTime() / 1000) else { 0 }
+        const sessions = self.allSessions()
+        var index = 0
+        while index < sessions.Len() {
+            const state = col.At<shortcutSession>(sessions, index)
+            index += 1
+            if state.session.AppId() != appId || !state.bound.Contains(shortcutId) continue
+            self.emit("Activated", pressed(state.session.Handle(), shortcutId, stamp))
+            self.emit("Deactivated", pressed(state.session.Handle(), shortcutId, stamp))
+            count += 1
+        }
+        count
+    }
+
+    fn storeChanged(self) void {
+        const sessions = self.allSessions()
+        var index = 0
+        while index < sessions.Len() {
+            const state = col.At<shortcutSession>(sessions, index)
+            index += 1
+            const appId = state.session.AppId()
+            var still = texts.NewList()
+            var at = 0
+            while at < state.bound.Len() {
+                const id = state.bound.At(at)
+                at += 1
+                if self.store.Find(appId, id).IsSome() { still.Append(id) }
+            }
+            const dropped = still.Len() < state.bound.Len()
+            const handle = state.session.Handle()
+            self.setBound(handle, still)
+            if dropped {
+                self.emit("ShortcutsChanged", sinty.VariantTuple2(sinty.VariantObjectPath(handle), self.describe(appId, still)))
+            }
+        }
+    }
+
+    fn describe(self, appId String, bound texts.List) sinty.Variant {
+        var list = sinty.NewVariantBuilder("a(sa{sv})")
+        var index = 0
+        while index < bound.Len() {
+            const id = bound.At(index)
+            index += 1
+            const stored = self.store.Find(appId, id) else { continue }
+            var properties = sinty.NewVariantBuilder("a{sv}")
+            properties.AddEntry("description", sinty.VariantText(stored.Description))
+            properties.AddEntry("trigger_description", sinty.VariantText(ShortcutDescription(stored.Accelerator)))
+            list.Add(sinty.VariantTuple2(sinty.VariantText(id), properties.End()))
+        }
+        list.End()
+    }
+
+    fn emit(self, name String, parameters sinty.Variant) void { self.bus.Emit(portalPath(), shortcutsInterface(), name, parameters) }
+
+    fn answer(self, call sinty.Invocation, parameters sinty.Variant) void {
+        if answerProperties(call, parameters, versionOf(2)) { return }
+        if call.Method == "CreateSession" {
+            self.CreateSession(parameters.At(1).Text(), parameters.At(2).Text())
+            answered(0).Give(call)
+            return
+        }
+        if call.Method == "BindShortcuts" {
+            self.BindShortcuts(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2)).Give(call)
+            return
+        }
+        if call.Method == "ListShortcuts" {
+            self.ListShortcuts(parameters.At(1).Text()).Give(call)
+            return
+        }
+        const page = sinty.VariantTuple1(sinty.VariantText("privacy-shortcuts"))
+        match askBus(self.bus, "dev.sinty.desktop", "/dev/sinty/Shell", "dev.sinty.Shell", "OpenSettings", page, 2, 3000) {
+            Ok(_): {}
+            Err(problem): warn("GlobalShortcutsPortal: settings unavailable: " + problem)
+        }
+        call.ReturnEmpty()
+    }
+
+    fn Register(self) void {
+        const owner = self.Clone()
+        discard serve(self.bus, portalPath(), shortcutsXml(), shortcutsInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) {
+            owner.answer(call, parameters)
+        })
+        const bridge = self.Clone()
+        const xml = interfaceXml(
+            bridgeInterface(), methodXml("Activate", inArgument("s", "app_id") + inArgument("s", "shortcut_id") + outArgument("u", "result"))
+        )
+        discard serve(self.bus, portalPath(), xml, bridgeInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($bridge) {
+            const count = bridge.Activate(parameters.At(0).Text(), parameters.At(1).Text())
+            call.Return(sinty.VariantTuple1(sinty.VariantUint32(count)))
+        })
+    }
+}
+
+fn pressed(session String, id String, stamp u64) sinty.Variant {
+    var parameters = sinty.NewVariantBuilder("r")
+    parameters.Add(sinty.VariantObjectPath(session))
+    parameters.Add(sinty.VariantText(id))
+    parameters.Add(sinty.VariantUint64(stamp))
+    parameters.Add(noResults())
+    parameters.End()
+}
+
+fn NewGlobalShortcutsPortal(bus sinty.Bus, $store ShortcutStore, $runner portal.ConsentRunner) GlobalShortcutsPortal {
+    const made = GlobalShortcutsPortal {
+        bus = bus.Share() store = store runner = runner sessions = cells.NewCell(col.NewMap<shortcutSession>())
+    }
+    const watching = made.Clone()
+    made.store.OnChanged(fn() void capture($watching) { watching.storeChanged() })
+    made
+}

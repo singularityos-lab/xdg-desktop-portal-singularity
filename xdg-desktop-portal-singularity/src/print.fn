@@ -1,0 +1,265 @@
+package main
+
+import linux
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.collections as col
+import sinty.fibers
+import sinty.printing
+import sit
+import sit.gio
+import std.bytes
+import std.format
+import std.text
+
+fn printInterface() String { "org.freedesktop.impl.portal.Print" }
+
+fn printXml() String {
+    const people = inArgument("o", "handle") + inArgument("s", "app_id") + inArgument("s", "parent_window") + inArgument("s", "title")
+    interfaceXml(
+        printInterface(),
+        methodXml(
+            "PreparePrint",
+            people + inArgument("a{sv}", "settings_in") + inArgument("a{sv}", "page_setup_in") + inArgument("a{sv}", "options") + responseArguments()
+        ) + methodXml("Print", people + inArgument("h", "fd") + inArgument("a{sv}", "options") + responseArguments()) + versionXml()
+    )
+}
+
+/// What the user chose for a document that the application still has to draw.
+struct preparedPrint {
+    options printing.JobOptions
+    capabilities printing.PrinterCapabilities
+
+    fn Clone(self) preparedPrint { preparedPrint { options = self.options.Clone() capabilities = self.capabilities.Clone() } }
+}
+
+struct printState {
+    prepared col.Map<preparedPrint>
+    next u32
+}
+
+/// Prints the documents of applications with the print dialog of the desktop.
+struct PrintPortal {
+    bus sinty.Bus
+    state cells.Cell<printState>
+
+    fn Clone(self) PrintPortal { PrintPortal { bus = self.bus.Share() state = self.state.Clone() } }
+
+    /// Shows the dialog above the window that asked for it, and returns what was chosen unless it was closed.
+    fn choose(self, handle String, appId String, parent String, title String, initial printing.JobOptions) Option<preparedPrint> {
+        if !sit.InitCheck() {
+            warn("Print portal: no display for the print dialog")
+            return .None
+        }
+        const request = NewPortalRequest(.Some(self.bus.Share()), handle)
+        const dialog = printing.NewPrintDialog(.None, printing.NoPageSource(), initial, appId)
+        dialog.SetApplyOnly(true)
+        const native = dialog.NativeWindow() else {
+            request.Unexport()
+            return .None
+        }
+        if title != "" { sit.Debug("", "Print portal: " + title) }
+        placeAbove(native, parent)
+        const result = fibers.Await<printing.DialogResult>(fn(answer fibers.Answer<printing.DialogResult>) void capture(dialog, request, native) {
+            const give = answer.Clone()
+            discard dialog.OnFinished(fn(chosen printing.DialogResult) void capture($give) { give.Give(chosen) })
+            const window = native
+            discard request.Cancel.OnCancelled(fn() void capture(window) { window.Close() })
+            dialog.OpenDialog()
+        })
+        request.Unexport()
+        if result != printing.DialogResult.Applied { return .None }
+        .Some(preparedPrint { options = dialog.Options().Copy() capabilities = dialog.Capabilities() })
+    }
+
+    fn lastUsed(self, appId String) printing.JobOptions {
+        const last = printing.PresetStoreGetDefault().LastUsed(appId)
+        if last.IsNull() { printing.NewJobOptions() } else { last }
+    }
+
+    fn keep(self, chosen preparedPrint) u32 {
+        cells.Change(self.state, fn(&state printState) u32 capture(chosen) {
+            const token = state.next
+            state.next += 1
+            state.prepared.Set(format.U32(token), chosen.Clone())
+            token
+        })
+    }
+
+    fn prepare(self, parameters sinty.Variant) PortalAnswer {
+        const appId = parameters.At(1).Text()
+        const initial = self.lastUsed(appId)
+        initial.FromGtkSettings(printing.PrintSettingsFrom(appcore.VariantFromSinty(parameters.At(4))))
+        if parameters.At(5).Len() > 0 {
+            const setup = printing.PageSetupFrom(appcore.VariantFromSinty(parameters.At(5)))
+            initial.SetMedia(printing.KeywordForPaper(setup.GetPaperSize()))
+            const orientation = setup.GetOrientation()
+            initial.SetLandscape(orientation == printing.PageOrientation.Landscape || orientation == printing.PageOrientation.ReverseLandscape)
+        }
+        initial.SetOutputPath("")
+        if initial.Copies() < 1 { initial.SetCopies(1) }
+
+        const picked = self.choose(parameters.At(0).Text(), appId, parameters.At(2).Text(), parameters.At(3).Text(), initial)
+        const chosen = picked else { return answered(1) }
+        const token = self.keep(chosen)
+        const settings = chosen.options.ToGtkSettings()
+        settings.SetNCopies(1)
+        settings.SetCollate(false)
+        settings.SetPrintPages(printing.PrintPages.All)
+        const page = printing.PageFormatFromOptions(chosen.options, chosen.capabilities)
+        var results = sinty.NewVariantBuilder("a{sv}")
+        results.AddEntry("settings", appcore.SintyVariant(settings.ToVariant()))
+        results.AddEntry("page-setup", appcore.SintyVariant(page.ToPageSetup().ToVariant()))
+        results.AddEntry("token", sinty.VariantUint32(token))
+        answeredWith(0, results.End())
+    }
+
+    /// Takes the choices made for a token, which is used only once.
+    fn takePrepared(self, options sinty.Variant) Option<preparedPrint> {
+        const given = options.Lookup("token") else { return .None }
+        if !given.Is("u") { return .None }
+        const token = format.U32(given.Uint32())
+        cells.Change(self.state, fn(&state printState) Option<preparedPrint> capture(token) { state.prepared.Remove(token) })
+    }
+
+    fn print(self, parameters sinty.Variant, descriptor i32) u32 {
+        const appId = parameters.At(1).Text()
+        const title = parameters.At(3).Text()
+        var job = self.takePrepared(parameters.At(5))
+        if job.IsNone() {
+            job = self.choose(parameters.At(0).Text(), appId, parameters.At(2).Text(), title, self.lastUsed(appId))
+        }
+        const chosen = job else {
+            if descriptor >= 0 { linux.CloseDescriptor(descriptor) }
+            return 1
+        }
+        const folder = gio.XdgUserCacheDir() + "/singularity/print"
+        discard gio.MkdirWithParents(folder, 448)
+        const path = folder + "/portal-" + gio.UuidStringRandom()
+        const target = text.Copy(path)
+        const failure = fibers.InWorker<String>(fn() String capture($target, descriptor) { saveDocument(descriptor, target) })
+        if failure != "" { return self.failed(path, failure) }
+
+        const printer = chosen.options.Printer()
+        if printer == printing.PrinterPdfPrinter() || printer == "" {
+            const output = chosen.options.OutputPath()
+            if output == "" {
+                discard linux.RemovePath(path)
+                return 1
+            }
+            const from = text.Copy(path)
+            const problem = fibers.InWorker<String>(fn() String capture($from, $output) { moveDocument(from, output) })
+            if problem != "" { return self.failed(path, problem) }
+            return 0
+        }
+        const kind = DocumentKind(path)
+        const submitted = printing.PrinterBackendGetDefault().Submit(printer, path, title, chosen.options, chosen.capabilities, kind)
+        const id = submitted else problem { return self.failed(path, problem.Message) }
+        const watched = printing.NewPrinter()
+        watched.SetName(printer)
+        printing.JobWatcherGetDefault().Watch(watched, id, title)
+        discard linux.RemovePath(path)
+        0
+    }
+
+    fn failed(self, path String, problem String) u32 {
+        discard linux.RemovePath(path)
+        warn("Print portal could not print: " + problem)
+        2
+    }
+
+    fn Register(self) void {
+        const owner = self.Clone()
+        discard serve(self.bus, portalPath(), printXml(), printInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) {
+            if answerProperties(call, parameters, versionOf(3)) { return }
+            if call.Method == "PreparePrint" {
+                owner.prepare(parameters).Give(call)
+                return
+            }
+            const descriptor = sinty.TakeCallDescriptor(parameters.At(4).Handle())
+            answered(owner.print(parameters, descriptor)).Give(call)
+        })
+    }
+}
+
+/// Places a dialog above the window that a program exported for it.
+fn placeAbove(window sit.Window, parent String) void {
+    const prefix = "wayland:"
+    if !text.StartsWith(parent, prefix) { return }
+    const handle = text.Slice(parent, 8, text.Length(parent)) else { "" }
+    if !window.SetTransientForExported(handle) { sit.Debug("", "Cannot parent print dialog to " + handle) }
+    window.SetModal(true)
+}
+
+/// Writes what comes from a descriptor to a private file and closes both; returns the problem, or nothing.
+fn saveDocument(descriptor i32, path String) String {
+    if descriptor < 0 { return "No document" }
+    const flags = linux.WriteOnlyFlag() | linux.CreateFlag() | linux.TruncateFlag()
+    const target = linux.OpenFile(path, flags, 384) else problem {
+        linux.CloseDescriptor(descriptor)
+        return linux.Describe(problem)
+    }
+    var failure = ""
+    while failure == "" {
+        const piece = linux.ReadSome(descriptor, 65536) else problem {
+            failure = linux.Describe(problem)
+            break
+        }
+        if piece.len() == 0 { break }
+        const written = linux.WriteAll(target, piece)
+        match written {
+            Ok(done): { discard done }
+            Err(problem): { failure = linux.Describe(problem) }
+        }
+    }
+    linux.CloseDescriptor(target)
+    linux.CloseDescriptor(descriptor)
+    failure
+}
+
+/// Moves a file over another one, also between file systems; returns the problem, or nothing.
+fn moveDocument(from String, to String) String {
+    match linux.Rename(from, to) {
+        Ok(done): {
+            discard done
+            return ""
+        }
+        Err(problem): { discard problem }
+    }
+    match gio.FileCopy(from, to, gio.FileCopyFlagsOverwrite()) {
+        Ok(done): {
+            discard done
+            discard linux.RemovePath(from)
+            ""
+        }
+        Err(problem): problem.Message
+    }
+}
+
+/// Tells what a printed document is from how it begins.
+fn DocumentKind(path String) String {
+    const fallback = "application/octet-stream"
+    const descriptor = linux.OpenToRead(path) else { return fallback }
+    const read = linux.ReadSome(descriptor, 8)
+    linux.CloseDescriptor(descriptor)
+    const head = read else { return fallback }
+    if startsWithBytes(head, "%PDF") { return "application/pdf" }
+    if startsWithBytes(head, "%!") { return "application/postscript" }
+    fallback
+}
+
+fn startsWithBytes(data bytes.Bytes, prefix String) bool {
+    const wanted = bytes.FromText(prefix)
+    if data.len() < wanted.len() { return false }
+    var index u64 = 0
+    while index < wanted.len() {
+        if data[index] != wanted[index] { return false }
+        index += 1
+    }
+    true
+}
+
+fn NewPrintPortal(bus sinty.Bus) PrintPortal {
+    PrintPortal { bus = bus.Share() state = cells.NewCell(printState { prepared = col.NewMap<preparedPrint>() next = 1 }) }
+}

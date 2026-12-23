@@ -14,7 +14,7 @@ extern "C" {
  * \{
  */
 
-#include <spa/param/video/raw.h>
+#include "raw.h"
 
 struct spa_video_info_dsp {
 	enum spa_video_format format;

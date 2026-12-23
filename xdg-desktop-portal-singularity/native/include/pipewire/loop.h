@@ -5,8 +5,8 @@
 #ifndef PIPEWIRE_LOOP_H
 #define PIPEWIRE_LOOP_H
 
-#include <spa/support/loop.h>
-#include <spa/utils/dict.h>
+#include "../spa/support/loop.h"
+#include "../spa/utils/dict.h"
 
 #ifdef __cplusplus
 extern "C" {

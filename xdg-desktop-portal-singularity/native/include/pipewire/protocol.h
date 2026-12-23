@@ -5,7 +5,7 @@
 #ifndef PIPEWIRE_PROTOCOL_H
 #define PIPEWIRE_PROTOCOL_H
 
-#include <spa/utils/list.h>
+#include "../spa/utils/list.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,9 +23,9 @@ extern "C" {
 
 struct pw_protocol;
 
-#include <pipewire/context.h>
-#include <pipewire/properties.h>
-#include <pipewire/utils.h>
+#include "context.h"
+#include "properties.h"
+#include "utils.h"
 
 #define PW_TYPE_INFO_Protocol		"PipeWire:Protocol"
 #define PW_TYPE_INFO_PROTOCOL_BASE	PW_TYPE_INFO_Protocol ":"

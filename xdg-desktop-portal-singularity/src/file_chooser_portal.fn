@@ -1,0 +1,97 @@
+package main
+
+import singularity.portal
+import sinty
+import sit.gio
+import std.format
+import std.fs
+import texts
+
+fn fileChooserInterface() String { "org.freedesktop.impl.portal.FileChooser" }
+
+fn fileChooserXml() String {
+    const arguments = inArgument("o", "handle") + inArgument("s", "app_id") + inArgument("s", "parent_window") + inArgument("s", "title") +
+        inArgument("a{sv}", "options") + responseArguments()
+    interfaceXml(
+        fileChooserInterface(), methodXml("OpenFile", arguments) + methodXml("SaveFile", arguments) + methodXml("SaveFiles", arguments)
+    )
+}
+
+/// Returns a path option, which is bytes that end with a zero.
+fn pathOption(options sinty.Variant, name String) String {
+    const value = options.Lookup(name) else { return "" }
+    if value.Is("ay") { value.ByteText() } else { "" }
+}
+
+/// Returns the environment of the file manager: where it leaves the answer and where the installed settings are.
+fn pickerEnvironment(answerPath String) texts.List {
+    const environment = sinty.SetEnvironment(sinty.CurrentEnvironment(), "SINGULARITY_PORTAL_RESULT_FILE", answerPath)
+    const executable = fs.ReadLink("/proc/self/exe") else {
+        warn("FileChooserPortal: could not resolve exe path, falling back to PATH")
+        return environment
+    }
+    const schemas = sinty.ParentDirectory(sinty.ParentDirectory(executable)) + "/share/glib-2.0/schemas"
+    if !gio.FileTest(schemas, gio.FileTestIsDir()) { return environment }
+    sinty.SetEnvironment(environment, "GSETTINGS_SCHEMA_DIR", schemas)
+}
+
+/// Returns the command that opens the file manager as a dialog.
+fn pickerCommand(method String, parameters sinty.Variant) texts.List {
+    const options = parameters.At(4)
+    const save = method != "OpenFile"
+    const files = portal.SiblingProgram("singularity-files")
+    const given = parameters.At(3).Text()
+    const fallback = if method == "OpenFile" { "Open File" } else { if method == "SaveFile" { "Save File" } else { "Save Files" } }
+    var argv = texts.NewList()
+    argv.Append(if files != "" { files } else { "singularity-files" })
+    argv.Append("--portal-mode")
+    argv.Append("--title=" + (if given != "" { given } else { fallback }))
+    if !save && options.LookupBool("multiple", false) { argv.Append("--multiple") }
+    if save { argv.Append("--save") }
+    if !save && options.LookupBool("directory", false) { argv.Append("--directory") }
+    const name = textOption(options, "current_name")
+    if save && name != "" { argv.Append("--current-name=" + name) }
+    const folder = pathOption(options, "current_folder")
+    if folder != "" { argv.Append("--current-folder=" + folder) }
+    const accept = textOption(options, "accept_label")
+    if accept != "" { argv.Append("--accept-label=" + accept) }
+    const parent = parameters.At(2).Text()
+    if parent != "" { argv.Append("--parent=" + parent) }
+    const caller = parameters.At(1).Text()
+    if caller != "" { argv.Append("--caller=" + caller) }
+    argv
+}
+
+/// Opens the file manager as a dialog and returns the files the user chose.
+fn runPicker(method String, parameters sinty.Variant) PortalAnswer {
+    const answerPath = gio.XdgUserRuntimeDir() + "/singularity-portal-" + format.I64(gio.GetRealTime()) + ".uris"
+    match RunProgram(pickerCommand(method, parameters), false, pickerEnvironment(answerPath)) {
+        Ok(_): {}
+        Err(problem): {
+            warn("FileChooserPortal: failed to launch picker: " + problem)
+            return answered(2)
+        }
+    }
+    if !gio.FileTest(answerPath, gio.FileTestExists()) { return answered(1) }
+    const read = gio.FileGetContents(answerPath)
+    discard gio.Unlink(answerPath)
+    const data = read else problem {
+        warn("FileChooserPortal: failed to read result: " + problem.Message)
+        return answered(2)
+    }
+    const lines = texts.Split(texts.TrimSpace(texts.MadeValid(data)), 10)
+    var uris = sinty.NewVariantBuilder("as")
+    var index = 0
+    while index < lines.Len() {
+        const uri = texts.TrimSpace(lines.At(index))
+        index += 1
+        if uri != "" { uris.Add(sinty.VariantText(uri)) }
+    }
+    answeredWith(0, oneResult("uris", uris.End()))
+}
+
+fn registerFileChooserPortal(bus sinty.Bus) void {
+    discard serve(bus, portalPath(), fileChooserXml(), fileChooserInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void {
+        runPicker(call.Method, parameters).Give(call)
+    })
+}

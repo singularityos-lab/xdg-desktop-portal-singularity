@@ -1,0 +1,47 @@
+package main
+
+import singularity.portal
+import sinty
+import sinty.fibers
+import sit.gio
+import std.text
+import texts
+
+/// How a program ended and what it wrote.
+struct FinishedProgram {
+    Code i32
+    Output String
+}
+
+/// Runs a program with the input of this one and waits for its output; its errors are not shown.
+fn RunProgram(argv texts.List, wantsOutput bool, environment texts.List) Result<FinishedProgram, String> {
+    const flags u32 = if wantsOutput { 38 } else { 42 }
+    const process = sinty.LaunchSubprocess(sinty.CommandVector(argv), flags, sinty.CommandVector(environment)) else problem { return .Err(problem) }
+    var output = ""
+    if wantsOutput {
+        output = fibers.Await<String>(fn(answer fibers.Answer<String>) void capture(process) {
+            const give = answer.Clone()
+            process.ReadOutput(fn(worked bool, whole bool, written String) void capture($give) {
+                discard worked
+                discard whole
+                give.Give(text.Copy(written))
+            })
+        })
+    }
+    const code = fibers.Await<i32>(fn(answer fibers.Answer<i32>) void capture(process) {
+        const give = answer.Clone()
+        process.WaitStatus(fn(code i32, reason String) void capture($give) {
+            discard reason
+            give.Give(code)
+        })
+    })
+    .Ok(FinishedProgram { Code = code Output = output })
+}
+
+/// Returns a program installed beside this one or in /opt/local/bin, or its name when it is only in the search path.
+fn CompanionProgram(name String) String {
+    const sibling = portal.SiblingProgram(name)
+    if sibling != "" { return sibling }
+    const installed = "/opt/local/bin/" + name
+    if gio.FileTest(installed, gio.FileTestIsExecutable()) { installed } else { text.Copy(name) }
+}

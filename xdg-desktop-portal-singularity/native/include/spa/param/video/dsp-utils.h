@@ -5,10 +5,10 @@
 #ifndef SPA_VIDEO_DSP_UTILS_H
 #define SPA_VIDEO_DSP_UTILS_H
 
-#include <spa/pod/iter.h>
-#include <spa/pod/parser.h>
-#include <spa/pod/builder.h>
-#include <spa/param/video/dsp.h>
+#include "../../pod/iter.h"
+#include "../../pod/parser.h"
+#include "../../pod/builder.h"
+#include "dsp.h"
 
 #ifdef __cplusplus
 extern "C" {

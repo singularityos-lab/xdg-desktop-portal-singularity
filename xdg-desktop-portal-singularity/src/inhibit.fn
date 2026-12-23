@@ -1,0 +1,131 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sit
+import std.format
+import std.text
+
+fn inhibitInterface() String { "org.freedesktop.impl.portal.Inhibit" }
+
+fn screenSaver() String { "org.freedesktop.ScreenSaver" }
+
+fn inhibitXml() String {
+    const people = inArgument("o", "handle")
+    interfaceXml(
+        inhibitInterface(),
+        methodXml(
+            "Inhibit",
+            people + inArgument("s", "app_id") + inArgument("s", "window") + inArgument("u", "flags") + inArgument("a{sv}", "options")
+        ) +
+            methodXml(
+                "CreateMonitor",
+                people + inArgument("o", "session_handle") + inArgument("s", "app_id") + inArgument("s", "window") +
+                    outArgument("u", "response")
+            ) + methodXml("QueryEndResponse", inArgument("o", "session_handle"))
+    )
+}
+
+/// What an application holds back: the request that keeps it and the cookie of the service that took it.
+struct inhibition {
+    request PortalRequest
+    cookie Option<u32>
+    iface String
+}
+
+/// Keeps the screen on or the computer awake as long as an application asks for it.
+struct InhibitPortal {
+    bus sinty.Bus
+    held cells.Cell<col.Map<inhibition>>
+
+    fn Clone(self) InhibitPortal { InhibitPortal { bus = self.bus.Share() held = self.held.Clone() } }
+
+    fn Inhibit(self, handle String, appId String, flags u32, reason String) void {
+        const request = NewPortalRequest(.Some(self.bus.Share()), handle)
+        const owner = self.Clone()
+        const key = text.Copy(handle)
+        discard request.Cancel.OnCancelled(fn() void capture($owner, $key) {
+            const later = owner.Clone()
+            const name = text.Copy(key)
+            discard sit.AddIdle(sit.PriorityDefaultIdle(), fn() bool capture($later, $name) {
+                later.Release(name)
+                false
+            })
+        })
+        self.held.Edit(fn(&all col.Map<inhibition>) void capture(handle, request) {
+            all.Set(handle, inhibition { request = request.Clone() cookie = .None iface = "" })
+        })
+        note("InhibitPortal: app=" + appId + " flags=" + format.U32(flags))
+
+        const desktop = "dev.sinty.desktop.Inhibitors"
+        const asked = sinty.VariantTuple3(sinty.VariantText(appId), sinty.VariantText(reason), sinty.VariantUint32(flags))
+        match askBus(self.bus, screenSaver(), "/org/freedesktop/ScreenSaver", desktop, "Inhibit", asked, 0, 5000) {
+            Ok(reply): {
+                self.store(handle, reply, desktop)
+                return
+            }
+            Err(problem): sit.Debug("", "InhibitPortal: " + desktop + " unavailable: " + problem)
+        }
+        if (flags & 12) == 0 { return }
+        const plain = sinty.VariantTuple2(sinty.VariantText(appId), sinty.VariantText(reason))
+        match askBus(self.bus, screenSaver(), "/org/freedesktop/ScreenSaver", screenSaver(), "Inhibit", plain, 0, 5000) {
+            Ok(reply): self.store(handle, reply, screenSaver())
+            Err(problem): warn("InhibitPortal: no screensaver service: " + problem)
+        }
+    }
+
+    fn store(self, handle String, reply sinty.Variant, iface String) void {
+        const cookie = reply.At(0).Uint32()
+        const kept = cells.Change(self.held, fn(&all col.Map<inhibition>) bool capture(handle, cookie, iface) {
+            all.Edit(handle, fn(&entry inhibition) void capture(cookie, iface) {
+                entry.cookie = .Some(cookie)
+                entry.iface = text.Copy(iface)
+            })
+        })
+        if !kept { self.uninhibit(iface, cookie) }
+    }
+
+    fn uninhibit(self, iface String, cookie u32) void {
+        self.bus.Call(
+            screenSaver(), "/org/freedesktop/ScreenSaver", iface, "UnInhibit", sinty.VariantTuple1(sinty.VariantUint32(cookie)), 5000,
+            fn(reply Option<sinty.Variant>, failure String) void {
+                if reply.IsNone() { warn("InhibitPortal: UnInhibit failed: " + failure) }
+            }
+        )
+    }
+
+    /// Lets go of what an application held back.
+    fn Release(self, handle String) void {
+        const found = cells.Change(self.held, fn(&all col.Map<inhibition>) Option<inhibition> capture(handle) { all.Remove(handle) })
+        match found {
+            Some(entry): {
+                entry.request.Unexport()
+                match entry.cookie {
+                    Some(cookie): self.uninhibit(entry.iface, cookie)
+                    None: {}
+                }
+            }
+            None: {}
+        }
+        note("InhibitPortal: released " + handle)
+    }
+
+    fn Register(self) void {
+        const owner = self.Clone()
+        discard serve(self.bus, portalPath(), inhibitXml(), inhibitInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) {
+            if call.Method == "CreateMonitor" {
+                call.Return(sinty.VariantTuple1(sinty.VariantUint32(0)))
+                return
+            }
+            if call.Method == "Inhibit" {
+                owner.Inhibit(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(3).Uint32(), textOption(parameters.At(4), "reason"))
+            }
+            call.ReturnEmpty()
+        })
+    }
+}
+
+fn NewInhibitPortal(bus sinty.Bus) InhibitPortal {
+    InhibitPortal { bus = bus.Share() held = cells.NewCell(col.NewMap<inhibition>()) }
+}

@@ -78,8 +78,8 @@ fn NewAccessPortal($bus Option<sinty.Bus>, $runner portal.ConsentRunner) AccessP
 
 /// Returns the privacy category a permission icon stands for, or nothing.
 fn CategoryForIcon(icon String) String {
-    if icon == "camera-web-symbolic" || icon == "camera-photo-symbolic" return "camera"
-    if icon == "audio-input-microphone-symbolic" return "microphone"
-    if icon == "find-location-symbolic" || icon == "location-services-active-symbolic" return "location"
+    if icon == "camera-web-symbolic" || icon == "camera-photo-symbolic" { return "camera" }
+    if icon == "audio-input-microphone-symbolic" { return "microphone" }
+    if icon == "find-location-symbolic" || icon == "location-services-active-symbolic" { return "location" }
     ""
 }

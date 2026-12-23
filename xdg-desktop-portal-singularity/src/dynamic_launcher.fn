@@ -1,0 +1,95 @@
+package main
+
+import sinty
+import sinty.fibers
+import sit
+import sit.gio
+import std.text
+import texts
+
+fn launcherInterface() String { "org.freedesktop.impl.portal.DynamicLauncher" }
+
+fn launcherXml() String {
+    interfaceXml(
+        launcherInterface(),
+        methodXml(
+            "PrepareInstall",
+            inArgument("o", "handle") + inArgument("s", "app_id") + inArgument("s", "parent_window") + inArgument("s", "name") +
+                inArgument("v", "icon_v") + inArgument("a{sv}", "options") + responseArguments()
+        ) + methodXml("RequestInstallToken", inArgument("s", "app_id") + inArgument("a{sv}", "options") + outArgument("u", "response"))
+    )
+}
+
+/// Asks the user to confirm a new launcher; returns the name they gave it, or nothing when they refused.
+fn askLauncherName(appId String, name String) Option<String> {
+    fibers.Await<Option<String>>(fn(answer fibers.Answer<Option<String>>) void capture(appId, name) {
+        const dialog = sinty.NewShellDialog(.None)
+        dialog.Window.AddCssClass("run-dialog")
+        const box = portalDialogBox("list-add-symbolic", tr("Install Launcher"))
+
+        const description = sit.NewLabel(
+            "<b>" + gio.MarkupEscapeText(appId) + "</b> wants to add <b>" + gio.MarkupEscapeText(name) + "</b> to your applications."
+        )
+        description.SetUseMarkup(true)
+        description.SetWrap(true)
+        description.SetMaxWidthChars(42)
+        description.SetJustify(.Center)
+        description.AddCssClass("dim-label")
+        box.Append(description)
+
+        const entry = sit.NewEntry()
+        entry.SetText(name)
+        entry.SetPlaceholderText(tr("Launcher name"))
+        box.Append(entry)
+
+        const buttons = sit.NewBox(.Horizontal, 12)
+        buttons.SetHalign(.Center)
+        buttons.SetMarginTop(8)
+        const cancel = sit.NewButtonWithLabel(tr("Cancel"))
+        cancel.SetSizeRequest(120, -1)
+        const cancelling = answer.Clone()
+        discard cancel.OnClicked(fn() void capture($cancelling, dialog) {
+            cancelling.Give(.None)
+            dialog.CloseDialog()
+        })
+        buttons.Append(cancel)
+        const install = sit.NewButtonWithLabel(tr("Install"))
+        install.SetSizeRequest(120, -1)
+        install.AddCssClass("suggested-action")
+        const installing = answer.Clone()
+        const proposed = text.Copy(name)
+        discard install.OnClicked(fn() void capture($installing, $proposed, entry, dialog) {
+            const typed = texts.TrimSpace(entry.GetText())
+            installing.Give(.Some(if typed != "" { typed } else { text.Copy(proposed) }))
+            dialog.CloseDialog()
+        })
+        buttons.Append(install)
+        discard entry.OnActivate(fn() void capture(install) { install.Click() })
+        box.Append(buttons)
+
+        dialog.ContentBox().Append(box)
+        const hiding = answer.Clone()
+        discard dialog.Window.OnUnmap(fn() void capture($hiding) { hiding.Give(.None) })
+        dialog.OpenDialog()
+        discard entry.GrabFocus()
+    })
+}
+
+fn prepareInstall(appId String, name String) PortalAnswer {
+    const chosen = askLauncherName(appId, name) else { return answered(1) }
+    var results = sinty.NewVariantBuilder("a{sv}")
+    results.AddEntry("name", sinty.VariantText(chosen))
+    results.AddEntry("token", sinty.VariantUint32(1))
+    answeredWith(0, results.End())
+}
+
+/// The token to install is always given, because the user already confirmed the launcher.
+fn registerDynamicLauncherPortal(bus sinty.Bus) void {
+    discard serve(bus, portalPath(), launcherXml(), launcherInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void {
+        if call.Method == "RequestInstallToken" {
+            call.Return(sinty.VariantTuple1(sinty.VariantUint32(0)))
+            return
+        }
+        prepareInstall(parameters.At(1).Text(), parameters.At(3).Text()).Give(call)
+    })
+}

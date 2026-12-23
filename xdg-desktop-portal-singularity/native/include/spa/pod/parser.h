@@ -8,8 +8,8 @@
 #include <errno.h>
 #include <stdarg.h>
 
-#include <spa/pod/body.h>
-#include <spa/pod/vararg.h>
+#include "body.h"
+#include "vararg.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -1,0 +1,184 @@
+package main
+
+import keyfile
+import singularity.portal
+import sinty
+import sinty.cells
+import sit
+import sit.gio
+import std.bytes
+import std.text
+import texts
+
+fn backgroundInterface() String { "org.freedesktop.impl.portal.Background" }
+
+fn backgroundXml() String {
+    interfaceXml(
+        backgroundInterface(),
+        methodXml("GetAppState", outArgument("a{sv}", "result")) +
+            methodXml(
+                "NotifyBackground",
+                inArgument("o", "handle") + inArgument("s", "app_id") + inArgument("s", "name") + responseArguments()
+            ) +
+            methodXml(
+                "EnableAutostart",
+                inArgument("s", "app_id") + inArgument("b", "enable") + inArgument("as", "commandline") + inArgument("u", "flags") +
+                    outArgument("b", "result")
+            ) + "<signal name='RunningApplicationsChanged'/>"
+    )
+}
+
+/// Tells which applications run, from those with an open window.
+fn BackgroundAppStates(windows texts.List) sinty.Variant {
+    var states = sinty.NewVariantBuilder("a{sv}")
+    var seen = texts.NewList()
+    var index = 0
+    while index < windows.Len() {
+        const id = windows.At(index)
+        index += 1
+        const name = if text.EndsWith(id, ".desktop") { texts.Slice(id, 0, text.ByteLen(id) - 8) } else { id }
+        if name == "" || seen.Contains(name) continue
+        states.AddEntry(name, sinty.VariantUint32(1))
+        seen.Append(name)
+    }
+    states.End()
+}
+
+/// Returns what an answer means for the frontend: 0 forbids, 1 allows, 2 allows this time.
+fn BackgroundChoice(consent portal.ConsentResult) u32 {
+    if !consent.Granted() { return 2 }
+    if consent.Choice == "forbid" { return 0 }
+    if consent.Choice == "allow" { return 1 }
+    2
+}
+
+/// Quotes a word for the Exec line of a desktop file.
+fn ExecQuote(word String) String {
+    var plain = word != ""
+    var quoted = "\""
+    var at u64 = 0
+    while at < text.ByteLen(word) {
+        const rune = texts.RuneAt(word, at)
+        const letter = texts.Slice(word, at, at + rune.Width)
+        at += rune.Width
+        if text.Contains(" \t\n\"'\\><~|&;$*?#()`", letter) { plain = false }
+        if letter == "\"" || letter == "`" || letter == "$" || letter == "\\" { quoted = quoted + "\\" }
+        quoted = quoted + letter
+    }
+    if plain { text.Copy(word) } else { quoted + "\"" }
+}
+
+/// Writes the desktop file that starts an application with the session.
+fn AutostartContents(appId String, name String, commandline texts.List, dbusActivatable bool) String {
+    const group = "Desktop Entry"
+    var file = keyfile.New()
+    discard file.SetString(group, "Type", "Application")
+    discard file.SetString(group, "Name", if name != "" { name } else { appId })
+    discard file.SetString(group, "X-XDP-Autostart", appId)
+    if commandline.Len() > 0 {
+        var quoted = texts.NewList()
+        var index = 0
+        while index < commandline.Len() {
+            quoted.Append(ExecQuote(commandline.At(index)))
+            index += 1
+        }
+        discard file.SetString(group, "Exec", texts.Join(quoted, " "))
+    }
+    if dbusActivatable { discard file.SetBoolean(group, "DBusActivatable", true) }
+    file.Text()
+}
+
+/// Tells which applications run without windows and lets the user decide about them.
+struct BackgroundPortal {
+    bus sinty.Bus
+    runner portal.ConsentRunner
+    waiting cells.Cell<bool>
+
+    fn Clone(self) BackgroundPortal {
+        BackgroundPortal { bus = self.bus.Share() runner = self.runner.Clone() waiting = self.waiting.Clone() }
+    }
+
+    fn NotifyBackground(self, handle String, appId String, name String) PortalAnswer {
+        const display = if name != "" { text.Copy(name) } else { portal.PortalAppName(appId) }
+        var request = portal.NewConsentRequest()
+        request.Kind = "background"
+        request.AppId = text.Copy(appId)
+        request.AppName = text.Copy(display)
+        request.Icon = "system-run-symbolic"
+        request.Title = gio.StrdupPrintf(tr("%s Is Running in the Background"), [gio.PrintfS(display)])
+        request.Subtitle = tr("No open windows. Background apps use power and data.")
+        request.Body = tr("Changeable in Settings, Privacy, Background Activity.")
+        request.DenyLabel = tr("Stop and Don't Allow")
+        request.AddItem(portal.NewConsentItem("allow", tr("Allow"), tr("Let it keep running in the background")))
+        request.AddItem(portal.NewConsentItem("once", tr("This Time"), tr("Ask again next time it starts")))
+
+        const asked = NewPortalRequest(.Some(self.bus.Share()), handle)
+        const consent = self.runner.Ask(request, asked.Cancel)
+        asked.Unexport()
+        answeredWith(0, oneResult("result", sinty.VariantUint32(BackgroundChoice(consent))))
+    }
+
+    /// Starts an application with the session, or stops doing it.
+    fn EnableAutostart(self, appId String, enable bool, commandline texts.List, flags u32) Result<bool, String> {
+        const folder = gio.XdgUserConfigDir() + "/autostart"
+        const path = folder + "/" + appId + ".desktop"
+        if !enable {
+            discard gio.Unlink(path)
+            return .Ok(false)
+        }
+        discard gio.MkdirWithParents(folder, 493)
+        const contents = AutostartContents(appId, portal.PortalAppName(appId), commandline, (flags & 1) != 0)
+        match gio.FileSetContents(path, bytes.FromText(contents)) {
+            Ok: .Ok(true)
+            Err(problem): .Err(text.Copy(problem.Message))
+        }
+    }
+
+    /// Tells the frontend once for the changes of a quarter of a second.
+    fn windowsChanged(self) void {
+        const already = cells.Change(self.waiting, fn(&waiting bool) bool {
+            const before = waiting
+            waiting = true
+            before
+        })
+        if already { return }
+        const owner = self.Clone()
+        discard sit.AddTimeout(sit.PriorityDefault(), 250, fn() bool capture($owner) {
+            owner.waiting.Edit(fn(&waiting bool) void { waiting = false })
+            owner.bus.Emit(portalPath(), backgroundInterface(), "RunningApplicationsChanged", sinty.VariantTuple0())
+            false
+        })
+    }
+
+    fn answer(self, call sinty.Invocation, parameters sinty.Variant) void {
+        if call.Method == "GetAppState" {
+            if !ConnectToplevels() {
+                call.Fail("org.freedesktop.DBus.Error.NotSupported", "The compositor does not list open windows")
+                return
+            }
+            call.Return(sinty.VariantTuple1(BackgroundAppStates(ToplevelAppIds())))
+            return
+        }
+        if call.Method == "NotifyBackground" {
+            self.NotifyBackground(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2).Text()).Give(call)
+            return
+        }
+        match self.EnableAutostart(parameters.At(0).Text(), parameters.At(1).Bool(), parameters.At(2).Strings(), parameters.At(3).Uint32()) {
+            Ok(enabled): call.Return(sinty.VariantTuple1(sinty.VariantBool(enabled)))
+            Err(problem): call.Fail(failedError(), problem)
+        }
+    }
+
+    fn Register(self) void {
+        const watching = self.Clone()
+        OnToplevelsChanged(fn() void capture($watching) { watching.windowsChanged() })
+        const owner = self.Clone()
+        discard serve(self.bus, portalPath(), backgroundXml(), backgroundInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) {
+            owner.answer(call, parameters)
+        })
+    }
+}
+
+fn NewBackgroundPortal(bus sinty.Bus, $runner portal.ConsentRunner) BackgroundPortal {
+    BackgroundPortal { bus = bus.Share() runner = runner waiting = cells.NewCell(false) }
+}

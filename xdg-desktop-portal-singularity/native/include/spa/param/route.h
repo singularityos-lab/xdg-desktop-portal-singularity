@@ -5,7 +5,7 @@
 #ifndef SPA_PARAM_ROUTE_H
 #define SPA_PARAM_ROUTE_H
 
-#include <spa/param/param.h>
+#include "param.h"
 
 #ifdef __cplusplus
 extern "C" {

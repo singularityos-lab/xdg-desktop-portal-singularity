@@ -1,0 +1,61 @@
+package main
+
+import singularity.portal
+import sinty
+import sinty.i18n
+import sit
+
+/// The name the portal frontend looks for.
+fn portalName() String { "org.freedesktop.impl.portal.desktop.singularity" }
+
+fn ushName() String { "dev.sinty.ush.Portal" }
+
+fn registerPortals(bus sinty.Bus) void {
+    NewSettingsPortal(bus).Register()
+    registerScreenshotPortal(bus)
+    registerFileChooserPortal(bus)
+    registerNotificationPortal(bus)
+    NewInhibitPortal(bus).Register()
+    NewAccessPortal(.Some(bus.Share()), portal.NewSubprocessConsentRunner()).Register(bus)
+    registerAccountPortal(bus)
+    registerEmailPortal(bus)
+    registerLockdownPortal(bus)
+    registerWallpaperPortal(bus)
+    registerAppChooserPortal(bus)
+    registerOpenUriPortal(bus)
+    NewPrintPortal(bus).Register()
+    registerDynamicLauncherPortal(bus)
+    const screencast = NewScreenCastPortal(.Some(bus.Share()), NewNativeCaptureManager(), NewSubprocessChooser())
+    screencast.Register()
+    NewScreenRecorder(screencast.Manager.Clone(), .Some(bus.Share())).Register()
+    NewBackgroundPortal(bus, portal.NewSubprocessConsentRunner()).Register()
+    NewGlobalShortcutsPortal(bus, NewShortcutStore(), portal.NewSubprocessConsentRunner()).Register()
+    NewUsbPortal(.Some(bus.Share()), portal.NewSubprocessConsentRunner()).Register(bus)
+    const remote = NewRemoteDesktopPortal(bus, .Some(screencast.Clone()), portal.NewSubprocessConsentRunner(), NewWaylandRemoteInput())
+    remote.Register()
+    NewClipboardPortal(bus, remote).Register()
+    note("PortalApplication: all portals registered.")
+}
+
+@threadlocal
+var running bool = true
+
+fn quit() void { running.Edit(fn(&state bool) void { state = false }) }
+
+/// Serves the portals of the desktop until another program takes their name.
+fn main() i32 {
+    i18n.SetLocale("xdg-desktop-portal-singularity", i18n.ProgramLocaleDirectory())
+    const bus = sinty.SessionBus() else problem {
+        warn("PortalApplication: failed to register portals: " + problem)
+        return 1
+    }
+    registerPortals(bus)
+    registerUshPortal(bus)
+    discard bus.OwnNameWith(portalName(), 0, fn() void {
+        warn("PortalApplication: lost bus name " + portalName())
+        quit()
+    })
+    discard bus.OwnNameWith(ushName(), 0, fn() void { warn("PortalApplication: lost ush bus name " + ushName()) })
+    while running.With(fn(state bool) bool { state }) { discard sit.Iterate(true) }
+    0
+}

@@ -1,0 +1,219 @@
+package main
+
+import linux
+import sinty
+import sinty.cells
+import sinty.collections as col
+import sinty.sharinghost
+import sit
+import std.format
+import std.text
+import texts
+
+fn clipboardInterface() String { "org.freedesktop.impl.portal.Clipboard" }
+
+fn unsupportedError() String { "org.freedesktop.DBus.Error.NotSupported" }
+
+fn clipboardXml() String {
+    const session = inArgument("o", "session_handle")
+    interfaceXml(
+        clipboardInterface(),
+        methodXml("RequestClipboard", session + inArgument("a{sv}", "options")) + methodXml("SetSelection", session + inArgument("a{sv}", "options")) +
+            methodXml("SelectionWrite", session + inArgument("u", "serial") + outArgument("h", "result")) +
+            methodXml("SelectionWriteDone", session + inArgument("u", "serial") + inArgument("b", "success")) +
+            methodXml("SelectionRead", session + inArgument("s", "mime_type") + outArgument("h", "result")) +
+            "<signal name='SelectionOwnerChanged'><arg type='o' name='session_handle'/><arg type='a{sv}' name='options'/></signal>" +
+            "<signal name='SelectionTransfer'><arg type='o' name='session_handle'/><arg type='s' name='mime_type'/>" +
+            "<arg type='u' name='serial'/></signal>" + versionXml()
+    )
+}
+
+struct clipboardState {
+    next u32
+    pending col.Map<i32>
+    owner String
+    watching bool
+}
+
+/// Shares the clipboard of this computer with the remote sessions that may use it.
+struct ClipboardPortal {
+    bus sinty.Bus
+    remote RemoteDesktopPortal
+    state cells.Cell<clipboardState>
+
+    fn Clone(self) ClipboardPortal { ClipboardPortal { bus = self.bus.Share() remote = self.remote.Clone() state = self.state.Clone() } }
+
+    fn owner(self) String { cells.Read(self.state, fn(state clipboardState) String { text.Copy(state.owner) }) }
+
+    /// Returns the connection that reaches the clipboard, and follows the clipboard from then on.
+    fn display(self) Option<sharinghost.Display> {
+        const display = RemoteDisplay() else { return .None }
+        if !display.CanClipboard() { return .None }
+        const watching = cells.Change(self.state, fn(&state clipboardState) bool {
+            const before = state.watching
+            state.watching = true
+            before
+        })
+        if !watching {
+            const following = self.Clone()
+            display.OnClipboard(fn(types texts.List, fromHere bool) void capture($following) { following.selectionChanged(types, fromHere) })
+        }
+        .Some(display)
+    }
+
+    fn enabled(self, handle String) bool {
+        const session = self.remote.Lookup(handle) else { return false }
+        session.Started && session.ClipboardEnabled
+    }
+
+    fn setSelection(self, call sinty.Invocation, handle String, options sinty.Variant) void {
+        if !self.enabled(handle) {
+            call.Fail(deniedError(), "Clipboard not enabled")
+            return
+        }
+        const display = self.display() else {
+            call.Fail(unsupportedError(), "The compositor has no clipboard access")
+            return
+        }
+        var types = texts.NewList()
+        match options.Lookup("mime_types") {
+            Some(listed): { if listed.Is("as") { types = listed.Strings() } }
+            None: {}
+        }
+        self.state.Edit(fn(&state clipboardState) void capture(handle) { state.owner = text.Copy(handle) })
+        sit.Debug("", "ClipboardPortal: " + handle + " offers " + texts.Join(types, ", "))
+        const sending = self.Clone()
+        display.OfferClipboard(types, fn(mime String, descriptor i32) void capture($sending) { sending.send(mime, descriptor) })
+        call.ReturnEmpty()
+    }
+
+    /// Asks the session that owns the clipboard for its contents, which it writes to the descriptor.
+    fn send(self, mime String, descriptor i32) void {
+        const owner = self.owner()
+        if owner == "" || !self.enabled(owner) {
+            linux.CloseDescriptor(descriptor)
+            return
+        }
+        const serial = cells.Change(self.state, fn(&state clipboardState) u32 capture(descriptor) {
+            const number = state.next
+            state.next += 1
+            state.pending.Set(format.U32(number), descriptor)
+            number
+        })
+        self.bus.Emit(
+            portalPath(), clipboardInterface(), "SelectionTransfer",
+            sinty.VariantTuple3(sinty.VariantObjectPath(owner), sinty.VariantText(mime), sinty.VariantUint32(serial))
+        )
+    }
+
+    fn pendingWrite(self, serial u32) i32 {
+        cells.Read(self.state, fn(state clipboardState) i32 capture(serial) {
+            var descriptor = -1
+            discard state.pending.Visit(format.U32(serial), fn(held i32) void capture(&descriptor) { descriptor = held })
+            descriptor
+        })
+    }
+
+    fn write(self, call sinty.Invocation, handle String, serial u32) void {
+        if !self.enabled(handle) || self.owner() != handle {
+            call.Fail(deniedError(), "Clipboard not owned by this session")
+            return
+        }
+        const descriptor = self.pendingWrite(serial)
+        if descriptor < 0 {
+            call.Fail("org.freedesktop.DBus.Error.InvalidArgs", "Unknown serial")
+            return
+        }
+        call.ReturnPassingDescriptor(sinty.VariantTuple1(sinty.VariantHandle(0)), descriptor)
+    }
+
+    fn writeDone(self, serial u32) void {
+        const taken = cells.Change(self.state, fn(&state clipboardState) Option<i32> capture(serial) { state.pending.Remove(format.U32(serial)) })
+        const descriptor = taken else { return }
+        linux.CloseDescriptor(descriptor)
+    }
+
+    fn read(self, call sinty.Invocation, handle String, mime String) void {
+        if !self.enabled(handle) {
+            call.Fail(deniedError(), "Clipboard not enabled")
+            return
+        }
+        const display = self.display() else {
+            call.Fail(unsupportedError(), "The compositor has no clipboard access")
+            return
+        }
+        const ends = linux.Pipe() else {
+            call.Fail(failedError(), "Cannot create a pipe")
+            return
+        }
+        if !display.ReceiveClipboard(mime, ends.Writer) {
+            linux.CloseDescriptor(ends.Reader)
+            call.Fail(failedError(), "The clipboard is empty")
+            return
+        }
+        call.ReturnPassingDescriptor(sinty.VariantTuple1(sinty.VariantHandle(0)), ends.Reader)
+        linux.CloseDescriptor(ends.Reader)
+    }
+
+    fn selectionChanged(self, types texts.List, fromHere bool) void {
+        const owner = self.owner()
+        self.remote.DescribeSessions().Each(fn(index i32, session sinty.Variant) void capture(self, types, fromHere, owner) {
+            discard index
+            if !session.LookupBool("clipboard", false) { return }
+            const handle = session.LookupText("handle", "")
+            var options = sinty.NewVariantBuilder("a{sv}")
+            options.AddEntry("mime_types", sinty.VariantStrings(types))
+            options.AddEntry("session_is_owner", sinty.VariantBool(fromHere && owner == handle))
+            self.bus.Emit(
+                portalPath(), clipboardInterface(), "SelectionOwnerChanged",
+                sinty.VariantTuple2(sinty.VariantObjectPath(handle), options.End())
+            )
+        })
+    }
+
+    fn answer(self, call sinty.Invocation, parameters sinty.Variant) void {
+        if answerProperties(call, parameters, versionOf(1)) { return }
+        const handle = parameters.At(0).Text()
+        if call.Method == "RequestClipboard" {
+            if !self.remote.RequestClipboard(handle) {
+                call.Fail(deniedError(), "Invalid session")
+                return
+            }
+            discard self.display()
+            call.ReturnEmpty()
+            return
+        }
+        if call.Method == "SetSelection" {
+            self.setSelection(call, handle, parameters.At(1))
+            return
+        }
+        if call.Method == "SelectionWrite" {
+            self.write(call, handle, parameters.At(1).Uint32())
+            return
+        }
+        if call.Method == "SelectionRead" {
+            self.read(call, handle, parameters.At(1).Text())
+            return
+        }
+        self.writeDone(parameters.At(1).Uint32())
+        call.ReturnEmpty()
+    }
+
+    fn Register(self) void {
+        const forgetting = self.state.Clone()
+        discard self.remote.ended.Connect(fn(handle String) void capture($forgetting) {
+            forgetting.Edit(fn(&state clipboardState) void capture(handle) { if state.owner == handle { state.owner = "" } })
+        })
+        const owner = self.Clone()
+        discard serve(self.bus, portalPath(), clipboardXml(), clipboardInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) {
+            owner.answer(call, parameters)
+        })
+    }
+}
+
+fn NewClipboardPortal(bus sinty.Bus, remote RemoteDesktopPortal) ClipboardPortal {
+    ClipboardPortal {
+        bus = bus.Share() remote = remote.Clone()
+        state = cells.NewCell(clipboardState { next = 1 pending = col.NewMap<i32>() owner = "" watching = false })
+    }
+}

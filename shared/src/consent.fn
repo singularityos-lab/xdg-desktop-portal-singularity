@@ -119,7 +119,7 @@ fn EncodeConsentRequest(request ConsentRequest) String {
 fn itemsOf(object jsondoc.Object, name String, selectable bool) col.Vec<ConsentItem> {
     var found = col.NewVec<ConsentItem>()
     const node = object.GetMember(name)
-    if !isArray(node) return found
+    if !isArray(node) { return found }
     const array = node.GetArray()
     var index u32 = 0
     while index < array.GetLength() {
@@ -141,7 +141,7 @@ fn itemsOf(object jsondoc.Object, name String, selectable bool) col.Vec<ConsentI
 fn DecodeConsentRequest(data String) Option<ConsentRequest> {
     const object = parseObject(data) else { return .None }
     const kind = textMember(object, "kind")
-    if kind == "" return .None
+    if kind == "" { return .None }
     .Some(ConsentRequest {
         Kind = kind AppId = textMember(object, "app_id") AppName = textMember(object, "app_name") Icon = textMember(object, "icon")
         Title = textMember(object, "title") Subtitle = textMember(object, "subtitle") Body = textMember(object, "body")
@@ -169,13 +169,13 @@ fn EncodeConsentResult(result ConsentResult) String {
 /// Reads an answer; nothing when it is not one.
 fn DecodeConsentResult(data String) Option<ConsentResult> {
     const object = parseObject(data) else { return .None }
-    if !wholeNumber(object, "response") return .None
+    if !wholeNumber(object, "response") { return .None }
     const given = object.GetIntMember("response")
-    if given < 0 || given > 2 return .None
+    if given < 0 || given > 2 { return .None }
     const response = u32.From(given) else { return .None }
     var result = NewConsentResult(response, textMember(object, "choice"))
     const node = object.GetMember("selected")
-    if !isArray(node) return .Some(result)
+    if !isArray(node) { return .Some(result) }
     const array = node.GetArray()
     var index u32 = 0
     while index < array.GetLength() {
@@ -227,9 +227,9 @@ fn askInProcess(request ConsentRequest, cancel Cancel) ConsentResult {
         })
     })
     cancel.Disconnect(watch)
-    if cancel.IsCancelled() return NewConsentResult(2, "")
+    if cancel.IsCancelled() { return NewConsentResult(2, "") }
     const written = output else { return NewConsentResult(2, "") }
-    if texts.TrimSpace(written) == "" return NewConsentResult(2, "")
+    if texts.TrimSpace(written) == "" { return NewConsentResult(2, "") }
     const result = DecodeConsentResult(LastConsentLine(written)) else {
         sit.Warning("", "ConsentRunner: malformed consent output")
         return NewConsentResult(2, "")
@@ -264,7 +264,7 @@ fn SiblingProgram(name String) String {
 
 /// Returns the name an application shows, or its id when it is not installed.
 fn PortalAppName(appId String) String {
-    if appId == "" return ""
+    if appId == "" { return "" }
     const app = sinty.DesktopAppForId(appId + ".desktop") else { return text.Copy(appId) }
     app.Name
 }

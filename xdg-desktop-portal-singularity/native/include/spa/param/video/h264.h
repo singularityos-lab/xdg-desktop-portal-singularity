@@ -5,7 +5,7 @@
 #ifndef SPA_VIDEO_H264_H
 #define SPA_VIDEO_H264_H
 
-#include <spa/param/format.h>
+#include "../format.h"
 
 #ifdef __cplusplus
 extern "C" {

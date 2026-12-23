@@ -5,8 +5,8 @@
 #ifndef SPA_HOOK_H
 #define SPA_HOOK_H
 
-#include <spa/utils/defs.h>
-#include <spa/utils/list.h>
+#include "defs.h"
+#include "list.h"
 
 #ifdef __cplusplus
 extern "C" {

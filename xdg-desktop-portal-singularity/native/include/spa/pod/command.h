@@ -5,8 +5,8 @@
 #ifndef SPA_COMMAND_H
 #define SPA_COMMAND_H
 
-#include <spa/utils/defs.h>
-#include <spa/pod/pod.h>
+#include "../utils/defs.h"
+#include "pod.h"
 
 #ifdef __cplusplus
 extern "C" {
