@@ -55,8 +55,18 @@ namespace Singularity.Portal {
                 string picker_bin = resolve_companion_bin("singularity-region-picker");
                 string[] argv;
                 if (interactive) {
-                    argv = {"bash", "-c",
-                        "%s -g \"$(%s)\" %s".printf(screenshot_bin, picker_bin, GLib.Shell.quote(temp_path))};
+                    var picker = new Subprocess.newv({picker_bin},
+                        SubprocessFlags.STDIN_INHERIT |
+                        SubprocessFlags.STDOUT_PIPE |
+                        SubprocessFlags.STDERR_SILENCE);
+                    string? region = null;
+                    yield picker.communicate_utf8_async(null, null, out region, null);
+                    if (!picker.get_if_exited() || picker.get_exit_status() != 0 ||
+                            region == null || region.strip() == "") {
+                        response = 1;
+                        return;
+                    }
+                    argv = {screenshot_bin, "-g", region.strip(), temp_path};
                 } else {
                     argv = {screenshot_bin, temp_path};
                 }
