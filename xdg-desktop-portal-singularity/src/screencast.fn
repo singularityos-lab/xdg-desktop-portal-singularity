@@ -85,6 +85,9 @@ fn numberOption(options sinty.Variant, name String, fallback u32) u32 {
     if value.Is("u") { value.Uint32() } else { fallback }
 }
 
+/// Returns the properties of a session.
+fn sessionProperties() sinty.Variant { versionOf(1) }
+
 /// Shows screens and windows to the applications the user allows.
 struct ScreenCastPortal {
     bus Option<sinty.Bus>
@@ -139,7 +142,7 @@ struct ScreenCastPortal {
         const path = text.Copy(handle)
         const xml = interfaceXml(sessionInterface(), methodXml("Close", "") + "<signal name='Closed'/>" + versionXml())
         const exported = bus.Export(handle, xml, sessionInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner, $path) {
-            if answerProperties(call, parameters, versionOf(1)) { return }
+            if answerProperties(call, parameters, sessionProperties()) { return }
             owner.CloseSession(path)
             call.ReturnEmpty()
         }) else problem {
@@ -346,13 +349,18 @@ struct ScreenCastPortal {
         self.sessions.Edit(fn(&all col.Map<castSession>) void capture(handle) { discard all.Remove(handle) })
     }
 
+    /// Returns the properties of the interface.
+    fn Properties(self) sinty.Variant {
+        var values = sinty.NewVariantBuilder("a{sv}")
+        values.AddEntry("AvailableSourceTypes", sinty.VariantUint32(self.Manager.AvailableTypes()))
+        values.AddEntry("AvailableCursorModes", sinty.VariantUint32(self.CursorModes()))
+        values.AddEntry("version", sinty.VariantUint32(3))
+        values.End()
+    }
+
     fn answer(self, call sinty.Invocation, parameters sinty.Variant) void {
         if call.Interface == "org.freedesktop.DBus.Properties" {
-            var values = sinty.NewVariantBuilder("a{sv}")
-            values.AddEntry("AvailableSourceTypes", sinty.VariantUint32(self.Manager.AvailableTypes()))
-            values.AddEntry("AvailableCursorModes", sinty.VariantUint32(self.CursorModes()))
-            values.AddEntry("version", sinty.VariantUint32(3))
-            discard answerProperties(call, parameters, values.End())
+            discard answerProperties(call, parameters, self.Properties())
             return
         }
         const handle = parameters.At(0).Text()

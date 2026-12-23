@@ -100,6 +100,17 @@ fn createAndStart(screencast ScreenCastPortal, name String) void {
     expect(screencast.Start(requestPath(name), sessionPath(name), "test.app").Response == 0)
 }
 
+fn versionIn(properties sinty.Variant) u32 {
+    const version = properties.Lookup("version") else { return 0 }
+    version.Uint32()
+}
+
+test "the versions match the properties of the streams" {
+    const screencast = NewScreenCastPortal(.None, pretendedManager(newLog(42)), firstChooser())
+    expect(versionIn(screencast.Properties()) == 3)
+    expect(versionIn(sessionProperties()) == 1)
+}
+
 test "closing a session leaves the others alone" {
     const log = newLog(42)
     const screencast = NewScreenCastPortal(.None, pretendedManager(log), firstChooser())

@@ -110,7 +110,7 @@ fn RemoteDisplay() Option<sharinghost.Display> {
 fn openedDisplay() Option<sharinghost.Display> {
     remoteScreen.With(fn(state remoteDisplay) Option<sharinghost.Display> {
         match state.display {
-            Some(held): .Some(sharinghost.Display { id = held.id })
+            Some(held): .Some(held.Clone())
             None: .None
         }
     })
