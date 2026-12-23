@@ -370,7 +370,7 @@ fn NewSettingsPortal(bus sinty.Bus) SettingsPortal {
     }
     const made = SettingsPortal {
         bus = bus.Share() desktop = gio.NewSettings(desktopSpace()) look = optionalSettings(interfaceSpace())
-        windows = optionalSettings(windowsSpace()) extra = cells.NewCell(extra)
+        windows = optionalSettings(windowsSpace()) extra = cells.NewCell($extra)
     }
     made.follow()
     made
