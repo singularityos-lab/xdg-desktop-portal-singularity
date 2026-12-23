@@ -43,7 +43,7 @@ fn remoteXml() String {
 }
 
 /// What is known of a session that lets another computer in.
-struct RemoteSession {
+struct RemoteSession implements col.Cloner<RemoteSession> {
     AppId String
     Session PortalSession
     Requested u32
@@ -109,7 +109,7 @@ struct RemoteDesktopPortal {
         const ending = self.Clone()
         const path = text.Copy(handle)
         session.OnEnded(fn() void capture($ending, $path) { ending.CloseSession(path, false) })
-        match self.screencast {
+        match shareScreencast(self.screencast) {
             Some(screencast): {
                 const losing = self.Clone()
                 const lost = text.Copy(handle)
@@ -154,7 +154,7 @@ struct RemoteDesktopPortal {
         const devices = allowed & known.Requested
         const clipboard = known.ClipboardRequested && consent.HasSelected("clipboard")
         var output Option<String> = .None
-        match self.screencast {
+        match shareScreencast(self.screencast) {
             Some(screencast): { output = screencast.MonitorSource(sessionHandle) }
             None: {}
         }
@@ -167,7 +167,7 @@ struct RemoteDesktopPortal {
         })
 
         var results = sinty.NewVariantBuilder("a{sv}")
-        match self.screencast {
+        match shareScreencast(self.screencast) {
             Some(screencast): {
                 if screencast.HasSources(sessionHandle) {
                     const shown = screencast.Start(handle, sessionHandle, appId)
@@ -280,7 +280,7 @@ struct RemoteDesktopPortal {
         const found = cells.Change(self.sessions, fn(&all col.Map<RemoteSession>) Option<RemoteSession> capture(handle) { all.Remove(handle) })
         const session = found else { return }
         self.input.Act(.ReleaseAll)
-        match self.screencast {
+        match shareScreencast(self.screencast) {
             Some(screencast): screencast.CloseSession(handle)
             None: {}
         }

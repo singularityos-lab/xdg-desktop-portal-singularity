@@ -28,7 +28,7 @@ fn takeScreenshot(options sinty.Variant) PortalAnswer {
         const region = texts.TrimSpace(picked.Output)
         if picked.Code != 0 || region == "" { return answered(1) }
         argv.Append("-g")
-        argv.Append(region)
+        argv.Append($region)
     }
     argv.Append(text.Copy(path))
     const taken = RunProgram(argv, false, sinty.CurrentEnvironment()) else problem { return screenshotFailed(problem) }
@@ -53,7 +53,8 @@ fn screenshotFailed(problem String) PortalAnswer {
 /// Returns a channel of a color such as #3584e4, from 0 to 1.
 fn colorChannel(color String, at u64) f64 {
     const value = texts.ParseUnsigned(texts.Slice(color, at, at + 2), 16, 8) else { return 0.0 }
-    f64.From(value) / 255.0
+    const level = f64.From(value) else { return 0.0 }
+    level / 255.0
 }
 
 /// Lets the user pick a color of the screen with hyprpicker.

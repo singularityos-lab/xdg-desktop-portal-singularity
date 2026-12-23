@@ -38,8 +38,8 @@ fn BackgroundAppStates(windows texts.List) sinty.Variant {
         index += 1
         const name = if text.EndsWith(id, ".desktop") { texts.Slice(id, 0, text.ByteLen(id) - 8) } else { id }
         if name == "" || seen.Contains(name) continue
-        states.AddEntry(name, sinty.VariantUint32(1))
-        seen.Append(name)
+        states.AddEntry(text.Copy(name), sinty.VariantUint32(1))
+        seen.Append($name)
     }
     states.End()
 }
@@ -137,7 +137,7 @@ struct BackgroundPortal {
     /// Tells the frontend once for the changes of a quarter of a second.
     fn windowsChanged(self) void {
         const already = cells.Change(self.waiting, fn(&waiting bool) bool {
-            const before = waiting
+            const before = waiting == true
             waiting = true
             before
         })

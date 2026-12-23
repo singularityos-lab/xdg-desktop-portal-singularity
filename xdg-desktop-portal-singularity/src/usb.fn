@@ -21,9 +21,13 @@ fn usbXml() String {
 
 /// Returns the first text that is not empty in two properties of a device.
 fn eitherText(properties Option<sinty.Variant>, first String, second String) String {
-    const table = properties else { return "" }
-    const value = textOption(table, first)
-    if value != "" { value } else { textOption(table, second) }
+    match properties {
+        Some(table): {
+            const value = textOption(table, first)
+            if value != "" { value } else { textOption(table, second) }
+        }
+        None: ""
+    }
 }
 
 /// Names a USB device by its maker and model, or by its file.

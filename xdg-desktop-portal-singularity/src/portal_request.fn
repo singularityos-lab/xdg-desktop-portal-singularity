@@ -28,7 +28,7 @@ fn requestInterface() String { "org.freedesktop.impl.portal.Request" }
 fn sessionInterface() String { "org.freedesktop.impl.portal.Session" }
 
 /// A request that the application can close while it is asked.
-struct PortalRequest {
+struct PortalRequest implements col.Cloner<PortalRequest> {
     Cancel portal.Cancel
     path String
     registered cells.Cell<bool>
@@ -40,7 +40,7 @@ struct PortalRequest {
     /// Takes the request off the bus.
     fn Unexport(self) void {
         const was = cells.Change(self.registered, fn(&held bool) bool {
-            const before = held
+            const before = held == true
             held = false
             before
         })

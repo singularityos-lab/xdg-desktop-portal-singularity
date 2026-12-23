@@ -70,7 +70,7 @@ struct ShortcutStore {
         var found = col.NewVec<StoredShortcut>()
         self.All().Each(fn(index i32, shortcut StoredShortcut) void capture(appId, &found) {
             discard index
-            if shortcut.AppId == appId { found.Push(shortcut.Clone()) }
+            if shortcut.AppId == text.Copy(appId) { found.Push(shortcut.Clone()) }
         })
         found
     }
@@ -135,7 +135,7 @@ fn NewShortcutStore() ShortcutStore {
     store
 }
 
-struct shortcutSession {
+struct shortcutSession implements col.Cloner<shortcutSession> {
     session PortalSession
     bound texts.List
 
@@ -240,7 +240,7 @@ struct GlobalShortcutsPortal {
         while index < shortcuts.Len() {
             const id = shortcuts.At(index).At(0).Text()
             index += 1
-            if self.store.Find(appId, id).IsSome() { bound.Append(id) }
+            if self.store.Find(appId, id).IsSome() { bound.Append($id) }
         }
         self.setBound(sessionHandle, bound)
         answeredWith(0, oneResult("shortcuts", self.describe(appId, bound)))
@@ -289,7 +289,7 @@ struct GlobalShortcutsPortal {
             while at < state.bound.Len() {
                 const id = state.bound.At(at)
                 at += 1
-                if self.store.Find(appId, id).IsSome() { still.Append(id) }
+                if self.store.Find(appId, id).IsSome() { still.Append($id) }
             }
             const dropped = still.Len() < state.bound.Len()
             const handle = state.session.Handle()

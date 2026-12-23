@@ -40,7 +40,7 @@ struct ConsentDialog {
 
     fn finish(self, result portal.ConsentResult) void {
         const before = cells.Change(self.state, fn(&state consentState) bool {
-            const was = state.done
+            const was = state.done == true
             state.done = true
             was
         })
@@ -52,7 +52,7 @@ struct ConsentDialog {
     fn answerOn(self, button sit.Button, response u32, choice String) void {
         const owner = self.Clone()
         const id = text.Copy(choice)
-        discard button.OnClicked(fn() void capture($owner, $id) { owner.finish(portal.NewConsentResult(response, id)) })
+        discard button.OnClicked(fn() void capture($owner, $id, response) { owner.finish(portal.NewConsentResult(response, id)) })
     }
 
     fn buildChoices(self, card sit.Box, request portal.ConsentRequest) void {
@@ -85,7 +85,7 @@ struct ConsentDialog {
             discard index
             const row = sinty.NewSwitchRow(item.Label, item.Detail, item.Selected)
             const id = text.Copy(item.Id)
-            self.state.Edit(fn(&state consentState) void capture($id, row) { state.switches.Push(optionSwitch { id = id row = row }) })
+            self.state.Edit(fn(&state consentState) void capture(id, row) { state.switches.Push(optionSwitch { id = text.Copy(id) row = row }) })
             if !remote {
                 const owner = self.Clone()
                 row.OnActiveChanged(fn() void capture($owner) { owner.updateGrant() })
@@ -115,7 +115,7 @@ struct ConsentDialog {
             mark.SetVisible(item.Id == chosen)
             row.AddSuffix(mark)
             const id = text.Copy(item.Id)
-            self.state.Edit(fn(&state consentState) void capture($id, mark) { state.marks.Push(choiceMark { id = id mark = mark }) })
+            self.state.Edit(fn(&state consentState) void capture(id, mark) { state.marks.Push(choiceMark { id = text.Copy(id) mark = mark }) })
             const owner = self.Clone()
             const choice = text.Copy(item.Id)
             row.OnActivated(fn() void capture($owner, $choice) { owner.pickChoice(choice) })
@@ -137,7 +137,7 @@ struct ConsentDialog {
         marks.Each(fn(index i32, image sit.Image) void capture(self, id) {
             const shown = cells.Read(self.state, fn(state consentState) bool capture(index, id) {
                 var same = false
-                state.marks.Visit(index, fn(held choiceMark) void capture(id, &same) { same = held.id == id })
+                state.marks.Visit(index, fn(held choiceMark) void capture(id, &same) { same = held.id == text.Copy(id) })
                 same
             })
             image.SetVisible(shown)

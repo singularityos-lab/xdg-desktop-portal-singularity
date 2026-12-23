@@ -27,7 +27,7 @@ fn printXml() String {
 }
 
 /// What the user chose for a document that the application still has to draw.
-struct preparedPrint {
+struct preparedPrint implements col.Cloner<preparedPrint> {
     options printing.JobOptions
     capabilities printing.PrinterCapabilities
 
@@ -185,7 +185,8 @@ struct PrintPortal {
 
 /// Makes the window of another program the parent of a window that has its surface.
 fn raiseAbove(window sit.Window, handle String) bool {
-    const surface = window.GetSurface() else { return false }
+    const native = window.GetNative() else { return false }
+    const surface = native.GetSurface() else { return false }
     const toplevel = surface.AsToplevel() else { return false }
     toplevel.SetTransientForExported(handle)
 }
@@ -195,8 +196,9 @@ fn placeAbove(window sit.Window, parent String) void {
     const prefix = "wayland:"
     if !text.StartsWith(parent, prefix) { return }
     const handle = text.Slice(parent, 8, text.ByteLen(parent)) else { "" }
-    discard window.OnRealize(fn() void capture(window, handle) {
-        if !raiseAbove(window, handle) { sit.Debug("", "Cannot parent print dialog to " + handle) }
+    const shown = window
+    discard window.OnRealize(fn() void capture(shown, $handle) {
+        if !raiseAbove(shown, handle) { sit.Debug("", "Cannot parent print dialog to " + handle) }
     })
     window.SetModal(true)
 }
@@ -219,7 +221,7 @@ fn saveDocument(descriptor i32, path String) String {
         if count == 0 { break }
         const written = linux.WriteAll(target, piece)
         match written {
-            Ok(done): { discard done }
+            Ok: {}
             Err(problem): { failure = linux.Describe(problem) }
         }
     }
@@ -231,19 +233,17 @@ fn saveDocument(descriptor i32, path String) String {
 /// Moves a file over another one, also between file systems; returns the problem, or nothing.
 fn moveDocument(from String, to String) String {
     match linux.Rename(from, to) {
-        Ok(done): {
-            discard done
+        Ok: {
             return ""
         }
         Err(problem): { discard problem }
     }
     match gio.FileCopy(from, to, gio.FileCopyFlagsOverwrite()) {
-        Ok(done): {
-            discard done
+        Ok: {
             discard linux.RemovePath(from)
             ""
         }
-        Err(problem): problem.Message
+        Err(problem): text.Copy(problem.Message)
     }
 }
 

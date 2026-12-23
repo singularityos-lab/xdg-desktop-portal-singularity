@@ -127,7 +127,7 @@ fn NewSourcePicker(
     var known = col.NewVec<portal.ScreenCastSource>()
     sources.Each(fn(index i32, source portal.ScreenCastSource) void capture(&known) {
         discard index
-        known.Push(source.Clone())
+        known.Push(source.Copy())
     })
     const picker = SourcePicker {
         Dialog = dialog

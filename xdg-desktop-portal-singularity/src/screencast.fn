@@ -37,8 +37,15 @@ struct castState {
     lost cells.Signal0
 }
 
+fn shareCapture(screen Option<ScreenCapture>) Option<ScreenCapture> {
+    match screen {
+        Some(held): .Some(held.Clone())
+        None: .None
+    }
+}
+
 /// A session that shows a screen or a window to an application.
-struct castSession {
+struct castSession implements col.Cloner<castSession> {
     state cells.Cell<castState>
 
     fn Clone(self) castSession { castSession { state = self.state.Clone() } }
@@ -53,10 +60,7 @@ struct castSession {
 
     fn recording(self) Option<ScreenCapture> {
         cells.Read(self.state, fn(state castState) Option<ScreenCapture> {
-            match state.recording {
-                Some(held): .Some(held.Clone())
-                None: .None
-            }
+            shareCapture(state.recording)
         })
     }
 

@@ -5,6 +5,7 @@ import sinty
 import sinty.fibers
 import std.format
 import std.fs
+import std.text
 
 fn openUriInterface() String { "org.freedesktop.impl.portal.OpenURI" }
 
@@ -22,11 +23,12 @@ fn handedFile(parameters sinty.Variant) Option<String> {
 
 /// Exports an interface that opens files and addresses; the file is taken before the call is answered.
 fn serveOpener(bus sinty.Bus, xml String, iface String, portalName String) void {
-    const exported = bus.Export(portalPath(), xml, iface, fn(call sinty.Invocation, parameters sinty.Variant) void capture(portalName) {
+    const shown = text.Copy(portalName)
+    const exported = bus.Export(portalPath(), xml, iface, fn(call sinty.Invocation, parameters sinty.Variant) void capture($shown) {
         const file = if call.Method == "OpenFile" { handedFile(parameters) } else { .None }
         const asked = call.Share()
         const given = parameters.Copy()
-        const name = portalName + ""
+        const name = text.Copy(shown)
         fibers.Start(fn() void capture($asked, $given, $file, $name) {
             if asked.Method == "UpdateChoices" {
                 asked.ReturnEmpty()

@@ -45,8 +45,8 @@ fn quit() void { running.Edit(fn(&state bool) void { state = false }) }
 /// Serves the portals of the desktop until another program takes their name.
 fn main() i32 {
     i18n.SetLocale("xdg-desktop-portal-singularity", i18n.ProgramLocaleDirectory())
-    const bus = sinty.SessionBus() else problem {
-        warn("PortalApplication: failed to register portals: " + problem)
+    const bus = sinty.SessionBus() else {
+        warn("PortalApplication: failed to register portals: no session bus")
         return 1
     }
     registerPortals(bus)

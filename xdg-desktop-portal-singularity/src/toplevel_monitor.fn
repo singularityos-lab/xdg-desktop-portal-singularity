@@ -19,7 +19,7 @@ struct monitorState {
 }
 
 @threadlocal
-var toplevels monitorState = monitorState { pointer = null<*void>() changed = .None listed = texts.NewList() }
+var toplevels monitorState = monitorState { pointer = noPointer() changed = .None listed = texts.NewList() }
 
 fn toplevelPointer() *void {
     toplevels.Edit(fn(&state monitorState) *void {

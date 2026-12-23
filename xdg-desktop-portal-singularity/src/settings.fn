@@ -366,7 +366,7 @@ fn NewSettingsPortal(bus sinty.Bus) SettingsPortal {
         const space = spaces.At(index)
         index += 1
         const settings = optionalSettings(space) else { continue }
-        extra.Set(space, settings)
+        extra.Set(space, $settings)
     }
     const made = SettingsPortal {
         bus = bus.Share() desktop = gio.NewSettings(desktopSpace()) look = optionalSettings(interfaceSpace())

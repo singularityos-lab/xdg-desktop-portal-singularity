@@ -32,6 +32,11 @@ fn nothing(pointer *void) bool {
     unsafe { return pointerAddress(pointer) == 0 }
 }
 
+fn noPointer() *void {
+    // SAFETY: a null pointer is only compared, never followed.
+    unsafe { return null<*void>() }
+}
+
 /// The connections to the compositor and to PipeWire, shared by all the captures.
 struct captureBackend {
     pointer *void
@@ -44,7 +49,7 @@ struct captureBackend {
 
 @threadlocal
 var backend captureBackend = captureBackend {
-    pointer = null<*void>() waylandWatch = 0 pipewireWatch = 0 retryTimer = 0 captures = 0
+    pointer = noPointer() waylandWatch = 0 pipewireWatch = 0 retryTimer = 0 captures = 0
     listed = col.NewVec<portal.ScreenCastSource>()
 }
 
@@ -112,7 +117,7 @@ fn disconnectBackend() void {
         ids.Push(i64.From(state.waylandWatch))
         ids.Push(i64.From(state.pipewireWatch))
         ids.Push(i64.From(state.retryTimer))
-        state.pointer = null<*void>()
+        state.pointer = noPointer()
         state.waylandWatch = 0
         state.pipewireWatch = 0
         state.retryTimer = 0
@@ -156,7 +161,7 @@ extern c fn sourceFound(user *void, kind u32, id *const u8, label *const u8, app
         var pending Option<portal.ScreenCastSource> = .Some(source)
         backend.Edit(fn(&state captureBackend) void capture(&pending) {
             const found = replace pending with .None else { return }
-            state.listed.Push(found)
+            state.listed.Push($found)
         })
     }
 }
@@ -191,7 +196,7 @@ fn nativeCreate(sourceType u32, sourceId String, paintCursors bool) Option<Scree
     const pointer = backendPointer()
     if nothing(pointer) { return .None }
     const name = texts.NewCText(sourceId)
-    var made = null<*void>()
+    var made = noPointer()
     // SAFETY: the name lives through the call and the capture is owned by the cell below.
     unsafe { made = backendCreateCapture(pointer, sourceType, name.Pointer(), paintCursors) }
     if nothing(made) { return .None }

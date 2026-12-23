@@ -202,7 +202,7 @@ struct ClipboardPortal {
     fn Register(self) void {
         const forgetting = self.state.Clone()
         discard self.remote.ended.Connect(fn(handle String) void capture($forgetting) {
-            forgetting.Edit(fn(&state clipboardState) void capture(handle) { if state.owner == handle { state.owner = "" } })
+            forgetting.Edit(fn(&state clipboardState) void capture(handle) { if state.owner == text.Copy(handle) { state.owner = "" } })
         })
         const owner = self.Clone()
         discard serve(self.bus, portalPath(), clipboardXml(), clipboardInterface(), fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) {

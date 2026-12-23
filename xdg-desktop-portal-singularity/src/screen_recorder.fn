@@ -120,7 +120,7 @@ struct ScreenRecorder {
         const key = format.U32(handle)
         const owned = cells.Read(self.state, fn(state recorderState) bool capture(key, sender) {
             var same = false
-            discard state.captures.Visit(key, fn(held ownedCapture) void capture(sender, &same) { same = held.owner == sender })
+            discard state.captures.Visit(key, fn(held ownedCapture) void capture(sender, &same) { same = held.owner == text.Copy(sender) })
             same
         })
         if !owned { return .Some(busFailure(deniedError(), "Unknown capture " + key)) }
@@ -134,7 +134,7 @@ struct ScreenRecorder {
         var keys = col.NewVec<String>()
         cells.Read(self.state, fn(state recorderState) bool capture(owner, &keys) {
             state.captures.Each(fn(key String, held ownedCapture) void capture(owner, &keys) {
-                if held.owner == owner { keys.Push(text.Copy(key)) }
+                if held.owner == text.Copy(owner) { keys.Push(text.Copy(key)) }
             })
             true
         })

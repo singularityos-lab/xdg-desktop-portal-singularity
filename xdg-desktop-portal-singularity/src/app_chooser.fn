@@ -46,7 +46,8 @@ fn installedApp(id String) Option<gio.AppInfo> {
     while index < apps.Len() && found.IsNone() {
         apps.Visit(index, fn(app gio.AppInfo) void capture(id, &found) {
             const known = app.GetId() else { return }
-            if known == id || known == id + ".desktop" { found = .Some(app.Clone()) }
+            const wanted = text.Copy(id)
+            if known == wanted || known == wanted + ".desktop" { found = .Some(gio.CloneAppInfo(app)) }
         })
         index += 1
     }
@@ -81,14 +82,21 @@ fn portalDialogBox(icon String, title String) sit.Box {
     box
 }
 
+fn shareIcon(icon Option<gio.Icon>) Option<gio.Icon> {
+    match icon {
+        Some(held): gio.IconCopy(held)
+        None: .None
+    }
+}
+
 fn appRow(choice appChoice) sit.ListBoxRow {
     const content = sit.NewBox(.Horizontal, 12)
     content.SetMarginTop(8)
     content.SetMarginBottom(8)
     content.SetMarginStart(12)
     content.SetMarginEnd(12)
-    const image = match choice.icon {
-        Some(icon): sit.NewImageFromGicon(icon.Clone())
+    const image = match shareIcon(choice.icon) {
+        Some(icon): sit.NewImageFromGicon($icon)
         None: sit.NewImageFromIconName("application-x-executable")
     }
     image.SetPixelSize(32)
@@ -167,12 +175,13 @@ fn pickApplication(heading String, choices col.Vec<appChoice>, cancelMargin i32)
 fn ChooseOpener(uri String, heading String) Option<String> {
     const path = gio.FileUriPath(uri) else { return .None }
     const content = gio.FileQueryContentInfo(path) else { return .None }
-    const kind = content.Content else { return .None }
+    const kind = text.Copy(content.Content)
+    if kind == "" { return .None }
     var ids = texts.NewList()
     gio.AppInfoGetAllForType(kind).Each(fn(index i32, app gio.AppInfo) void capture(&ids) {
         discard index
         const id = app.GetId() else { "" }
-        ids.Append(id)
+        ids.Append($id)
     })
     if ids.Len() == 0 { return .None }
     if ids.Len() == 1 { return .Some(ids.At(0)) }
@@ -222,7 +231,7 @@ fn answerOpener(portalName String, call sinty.Invocation, parameters sinty.Varia
         answered(chooseAndOpen(portalName, parameters.At(3).Text(), "Open Link")).Give(call)
         return
     }
-    const path = file else {
+    const path = copyOutput(file) else {
         warn(portalName + ": OpenFile failed: the file has no path")
         answered(2).Give(call)
         return

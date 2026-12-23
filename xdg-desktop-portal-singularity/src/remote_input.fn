@@ -124,7 +124,7 @@ fn injectingDisplay() Option<sharinghost.Display> {
 fn waylandPlace(output Option<String>) ScreenPlace {
     const nowhere = ScreenPlace { X = 0 Y = 0 Width = 0 Height = 0 }
     const display = RemoteDisplay() else { return nowhere }
-    const name = output else {
+    const name = copyOutput(output) else {
         const names = display.Outputs()
         if names.Len() == 0 { return nowhere }
         return placeOf(display, names.At(0))
@@ -150,7 +150,7 @@ fn waylandAct(step RemoteAction) void {
     match step {
         Motion(move): display.MovePointer(move.X, move.Y)
         Place(point): {
-            const name = point.Output else { "" }
+            const name = copyOutput(point.Output) else { "" }
             display.MovePointerOn(name, point.X, point.Y)
         }
         Button(press): display.PointerButton(press.Code, press.Pressed)
