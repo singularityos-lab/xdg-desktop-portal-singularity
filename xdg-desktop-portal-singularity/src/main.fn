@@ -57,7 +57,6 @@ fn servePortals() i32 {
         quit()
     })
     discard bus.OwnNameWith(ushName(), 0, fn() void { warn("PortalApplication: lost ush bus name " + ushName()) })
-    sinty.WatchContext()
     while running.With(fn(state bool) bool { state }) { discard sit.Iterate(true) }
     0
 }
