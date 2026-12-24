@@ -34,6 +34,11 @@ fn serveOpener(bus sinty.Bus, xml String, iface String, portalName String) void 
                 asked.ReturnEmpty()
                 return
             }
+            if asked.Method == "OpenUriDialog" {
+                const chosen = ChooseOpener(given.At(0).Text(), given.At(1).Text()) else { "" }
+                asked.Return(sinty.VariantTuple1(sinty.VariantText(chosen)))
+                return
+            }
             if asked.Method == "ChooseApplication" {
                 chooseApplication(given.At(3).Strings(), given.At(4)).Give(asked)
                 return

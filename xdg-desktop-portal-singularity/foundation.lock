@@ -10,8 +10,8 @@ package gvdb 0.1.0 sha256:3ead2e71848fea0c353acf650ba47bbcc084c1e0f31e223a825b34
 package keyfile 0.1.0 sha256:adebcc0ca465c69ffb0e6fcbbbf395b716f3866085805a340e6582ceefa28a26 registry foundation
 package linux 0.2.20 sha256:887a0da74bf6ea129168806b16dbd9c2d13f0626cb306fba11c3186c1b7be5ba registry foundation
 package reals 0.1.5 sha256:d3367b4b3f477dd2f021b2acf5dca46ae6a6b8dfa79ae07d300cbed926de5551 registry foundation
-package singularity.portal 0.1.0 sha256:853718f3a6af23a6ec23db0893dfb3c5b3d04f55e791d7b626d007be8aa2bddd path ../shared
-package sinty 0.1.62 sha256:0b372b5a4e98ac0eda983432d458e8c52cfd1c6271dc570fcda22b0f50584a7d path ../../libsinty-own/repo/sinty
+package singularity.portal 0.1.0 sha256:c5d06e336e8ca16a4a52b338e25eeb186798fd0a61ffe35c117da67c203fb0ae path ../shared
+package sinty 0.1.62 sha256:1071208144612fddd94efa8ef08aadf45209293d93afd3cf996d50a724587093 path ../../libsinty-own/repo/sinty
 package sinty.appcore 0.1.0 sha256:28145c7951ccf2a873c2cc5e12da8ebe183f5e4cff67bef63afe37f964cf9848 path ../../libsinty-own/repo/appcore
 package sinty.cells 0.1.0 sha256:731bc9fa1e60b2a1f1b4e6a42f0816804f359685652a6257df5a89ba1bd5b6b1 path ../../libsinty-own/repo/cells
 package sinty.collections 0.1.2 sha256:88bdbf198127a2d81d8f094c2f9847a64dd219dced83d58aefc0b7ada103f95e registry foundation
@@ -39,8 +39,8 @@ package sinty.values 0.1.0 sha256:fba249eec90415fd144e4fa4f3778e4232e7e2ec5f686e
 package sinty.wayland 0.1.6 sha256:57c453d4ea89fb5690ad5d1db014cb178c8e2bd3b943548ec2d21983414659e4 path ../../libsinty-own/repo/wayland
 package sinty.xml 0.1.0 sha256:6bbb8f0acc64ce7400ee6da40487df954afe8688f8ce2ec85b68133f02534e17 path ../../libsinty-own/repo/xml
 package sinty.xmldoc 0.1.0 sha256:2cf7d34a7e8db64c266def788f76628ebca466a39aa4671e48409056e7b3c9a0 path ../../libsinty-own/repo/xmldoc
-package sit 1.0.0 sha256:7661e0dfb52296bf970211610391a142d787503146f24c5aeef2dfe3087491a9 path ../../libsinty-own/sit/foundation/sit
-package sit.gio 1.0.0 sha256:6ceb04983bf8745e904473b4c683e27463cd177a9e3da5f8aa58ffd4756a541a path ../../libsinty-own/sit/foundation/gio
+package sit 1.0.0 sha256:3e898193b92561f500af65dfa577098225af50d64615711a13c6e9245199ad4f path ../../libsinty-own/sit/foundation/sit
+package sit.gio 1.0.0 sha256:360ac03db9e6aff3b3c4db8d0ac5247fd502dc96c7df649b5c94c6e6e5811e43 path ../../libsinty-own/sit/foundation/gio
 package sit.glib 0.1.18 sha256:e29d3cd0dbca3ffbefb05885ba12e85ca0a880a9d28b9ea2beff51fd36a422a2 registry foundation
 package sit.gobject 0.1.10 sha256:c3f414005c9208f8a83c2671124ca4637b25c8c68d4a5a5d1f971ed3d592407a registry foundation
 package sit.layout 0.1.0 sha256:755b738ed473fac85beeff69093ee53ebec8cef7182572b6d2e0eee2c7ef0970 path ../../libsinty-own/sit/foundation/layout

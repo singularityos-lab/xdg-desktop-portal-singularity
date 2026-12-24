@@ -3,6 +3,7 @@ package singularity.portal
 import linux
 import sinty
 import sit
+import sit.gio
 import std.bytes
 import std.text
 import texts
@@ -25,6 +26,12 @@ fn ReadQuestion() String {
 /// Writes a line to a descriptor of the program, such as 1 for its output.
 fn WriteLine(descriptor i32, line String) void { discard linux.WriteAll(descriptor, bytes.FromText(line + "\n")) }
 
+/// Questions are dark unless the desktop says otherwise, whatever the applications look like.
+fn questionDark() bool {
+    if !gio.SchemaHasKey("dev.sinty.desktop", "dark-mode") { return true }
+    gio.NewSettings("dev.sinty.desktop").GetBoolean("dark-mode")
+}
+
 /// Shows a dialog as a program of its own, which ends when the dialog calls the function it is given.
 fn RunQuestion(identifier String, args [String], $open fn(sit.Application) void) i32 {
     const app = sit.NewApplication(identifier, 32)
@@ -33,6 +40,7 @@ fn RunQuestion(identifier String, args [String], $open fn(sit.Application) void)
         if shown.GetWindows().Len() > 0 { return }
         sinty.PinBrandThemes()
         discard sinty.LoadTheme()
+        sit.ThemeForceScheme(questionDark())
         shown.Hold()
         open(shown)
     })

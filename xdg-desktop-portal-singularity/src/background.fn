@@ -24,7 +24,7 @@ fn backgroundXml() String {
                 "EnableAutostart",
                 inArgument("s", "app_id") + inArgument("b", "enable") + inArgument("as", "commandline") + inArgument("u", "flags") +
                     outArgument("b", "result")
-            ) + "<signal name='RunningApplicationsChanged'/>"
+            )
     )
 }
 

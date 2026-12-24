@@ -48,6 +48,8 @@ fn servePortals() i32 {
         warn("PortalApplication: failed to register portals: no session bus")
         return 1
     }
+    sit.ThemeForceScheme(true)
+    sit.ThemeForceAccent("#3584e4")
     registerPortals(bus)
     registerUshPortal(bus)
     discard bus.OwnNameWith(portalName(), 0, fn() void {

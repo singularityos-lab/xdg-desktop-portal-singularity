@@ -15,7 +15,9 @@ fn chooserXml() String {
     interfaceXml(
         chooserInterface(),
         methodXml("ChooseApplication", people + inArgument("as", "choices") + inArgument("a{sv}", "options") + responseArguments()) +
-            openerXml() + methodXml("UpdateChoices", inArgument("o", "handle") + inArgument("as", "choices"))
+            openerXml() + methodXml(
+                "OpenUriDialog", inArgument("s", "uri") + inArgument("s", "heading_text") + outArgument("s", "result")
+            ) + methodXml("UpdateChoices", inArgument("o", "handle") + inArgument("as", "choices"))
     )
 }
 
