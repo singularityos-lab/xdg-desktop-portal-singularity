@@ -37,5 +37,7 @@ fn RunQuestion(identifier String, args [String], $open fn(sit.Application) void)
         open(shown)
     })
     const program = if len(args) > 0 { text.Copy(args[0]) } else { text.Copy(identifier) }
-    app.Run([program])
+    const status = app.Run([program])
+    sit.EndProcess(status)
+    status
 }
