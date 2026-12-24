@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "screencast_format.h"
 
 #include <limits.h>

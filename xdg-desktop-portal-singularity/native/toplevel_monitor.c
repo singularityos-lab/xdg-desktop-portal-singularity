@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "toplevel_monitor.h"
 
 #include <errno.h>

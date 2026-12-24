@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "screencast_backend.h"
 #include "screencast_format.h"
 
@@ -13,10 +14,15 @@
 #include <time.h>
 #include <unistd.h>
 
+#pragma GCC diagnostic ignored "-Wpedantic"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#pragma GCC diagnostic ignored "-Wunused-parameter"
 #include "include/pipewire/pipewire.h"
 #include "include/spa/buffer/meta.h"
 #include "include/spa/param/video/format-utils.h"
 #include "include/spa/utils/defs.h"
+#pragma GCC diagnostic pop
 #include <wayland-client.h>
 
 #include "ext-image-capture-source-v1-client-protocol.h"
