@@ -269,6 +269,7 @@ if get_option('legacy_vala')
 elif foundation_binaries == ''
   foundationc = find_program('foundationc')
   foreach program : ['xdg-desktop-portal-singularity', 'singularity-screencast-chooser', 'singularity-portal-consent']
+    run_command('foundation', 'package', 'prepare', meson.current_source_dir(), check: true)
     custom_target(program,
       output: program,
       command: [foundationc, 'build', meson.current_source_dir() / program,

@@ -5,9 +5,9 @@ language 1
 fcs strict
 target linux
 source src
-dependency sit 1.0.0 path ../../libsinty-own/sit/foundation/sit
+dependency sit ^1.0.0 registry foundation
 dependency singularity.portal 0.1.0 path ../shared
-dependency sinty 0.1.62 path ../../libsinty-own/repo/sinty
-dependency sinty.i18n 0.1.6 path ../../libsinty-own/repo/i18n
-dependency sinty.cells 0.1.0 path ../../libsinty-own/repo/cells
+dependency sinty ^0.2.0 registry foundation
+dependency sinty.i18n ^0.1.7 registry foundation
+dependency sinty.cells ^0.1.0 registry foundation
 dependency sinty.collections ^0.1.1 registry foundation
