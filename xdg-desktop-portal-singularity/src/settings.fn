@@ -162,6 +162,13 @@ struct SettingsPortal {
         if value.Bool() { 1 } else { 0 }
     }
 
+    /// Returns 1 when the animations of the desktop are off.
+    fn reducedMotion(self) u32 {
+        const settings = self.look else { return 0 }
+        const value = sinty.SettingsValue(settings, "enable-animations") else { return 0 }
+        if value.Bool() { 0 } else { 1 }
+    }
+
     fn colorScheme(self) u32 { if sinty.ThemeAppDark() { 1 } else { 2 } }
 
     fn gnomeColorScheme(self) String { if sinty.ThemeAppDark() { "prefer-dark" } else { "default" } }
@@ -209,6 +216,9 @@ struct SettingsPortal {
         const settings = self.look else { return }
         const value = sinty.SettingsValue(settings, key) else { return }
         self.emit(interfaceSpace(), key, value)
+        if key == "enable-animations" {
+            self.emit(appearanceSpace(), "reduced-motion", sinty.VariantUint32(self.reducedMotion()))
+        }
     }
 
     fn windowsChanged(self) void {
@@ -253,6 +263,7 @@ struct SettingsPortal {
             entries.AddEntry("color-scheme", sinty.VariantUint32(self.colorScheme()))
             entries.AddEntry("accent-color", self.accentValue())
             entries.AddEntry("contrast", sinty.VariantUint32(self.contrast()))
+            entries.AddEntry("reduced-motion", sinty.VariantUint32(self.reducedMotion()))
             spaces.AddPlainEntry(appearanceSpace(), entries.End())
         }
         if namespaceWanted(requested, interfaceSpace()) {
@@ -290,6 +301,7 @@ struct SettingsPortal {
         if space == appearanceSpace() {
             if key == "color-scheme" { return .Some(sinty.VariantUint32(self.colorScheme())) }
             if key == "contrast" { return .Some(sinty.VariantUint32(self.contrast())) }
+            if key == "reduced-motion" { return .Some(sinty.VariantUint32(self.reducedMotion())) }
             if key == "accent-color" { return .Some(self.accentValue()) }
             return .None
         }
