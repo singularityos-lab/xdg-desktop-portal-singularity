@@ -30,7 +30,7 @@ package sinty.platform 0.1.0 sha256:4c700fea37907233d213b131f069d59757de8cb5e29d
 package sinty.print 0.2.0 sha256:31b5c19a88d0b24c86d2be58a958a65d9cbab8f65335e80af8e1c73ba52fb7d0 registry foundation
 package sinty.printing 0.1.2 sha256:39083756efc59f6135229fe39606a31f033fa58aa76e61876b61ad8e10bc1406 registry foundation
 package sinty.qr 0.2.0 sha256:1c6f7c75eb611fcde0101e56cb0ee507ef6355f5af9fa053d4c37161005bbe55 registry foundation
-package sinty.services 0.2.7 sha256:ddce0fc592978be75dcf04affe7f0dfcbd22b930484661399493245bd99d3d68 registry foundation
+package sinty.services 0.2.8 sha256:a2e14f7c1ad3ded0d190f0c60f5304f8ac99479274c27368b34d022e4d5965a6 registry foundation
 package sinty.sharinghost 0.1.0 sha256:e07eae5b6ce4ab88f63f658c1663b9c6416a7375e994d027e2358630a47aed08 registry foundation
 package sinty.streams 0.1.1 sha256:ff6006640190a2791aec22cfdb110ba17503dc06074d9413ecc63fbeaff9dcc6 registry foundation
 package sinty.style 0.1.2 sha256:077093773d82de489ea2cb465d8277e1937a04993d8b4506bf6fab55713f4a47 registry foundation
