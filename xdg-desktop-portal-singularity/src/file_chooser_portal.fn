@@ -5,6 +5,7 @@ import sinty
 import sit.gio
 import std.format
 import std.fs
+import std.text
 import texts
 
 fn fileChooserInterface() String { "org.freedesktop.impl.portal.FileChooser" }
@@ -35,6 +36,50 @@ fn pickerEnvironment(answerPath String) texts.List {
     sinty.SetEnvironment(environment, "GSETTINGS_SCHEMA_DIR", schemas)
 }
 
+/// Writes a filter the way the file manager reads it: its name, then each rule after a tab, "G" with a pattern or "M" with a content type.
+fn filterArgument(filter sinty.Variant) String {
+    const name = texts.Replace(filter.At(0).Text(), "\t", " ")
+    const rules = filter.At(1)
+    var line = text.Copy(name)
+    var index = 0
+    while index < rules.Len() {
+        const rule = rules.At(index)
+        index += 1
+        const kind = if rule.At(0).Uint32() == 0 { "G" } else { "M" }
+        line = line + "\t" + kind + texts.Replace(rule.At(1).Text(), "\t", " ")
+    }
+    line
+}
+
+/// Adds the kinds of file the app takes and the one to show first.
+fn addFilters(&argv texts.List, options sinty.Variant) void {
+    var current = ""
+    match options.Lookup("current_filter") {
+        Some(found): { if found.Is("(sa(us))") { current = filterArgument(found) } }
+        None: {}
+    }
+    var position = -1
+    var count = 0
+    match options.Lookup("filters") {
+        Some(filters): {
+            if filters.Is("a(sa(us))") {
+                while count < filters.Len() {
+                    const line = filterArgument(filters.At(count))
+                    if position < 0 && line == current { position = count }
+                    argv.Append("--filter=" + line)
+                    count += 1
+                }
+            }
+        }
+        None: {}
+    }
+    if current != "" && position < 0 {
+        argv.Append("--filter=" + current)
+        position = count
+    }
+    if position > 0 { argv.Append("--current-filter=" + format.I32(position)) }
+}
+
 /// Returns the command that opens the file manager as a dialog.
 fn pickerCommand(method String, parameters sinty.Variant) texts.List {
     const options = parameters.At(4)
@@ -55,6 +100,7 @@ fn pickerCommand(method String, parameters sinty.Variant) texts.List {
     if folder != "" { argv.Append("--current-folder=" + folder) }
     const accept = textOption(options, "accept_label")
     if accept != "" { argv.Append("--accept-label=" + accept) }
+    addFilters(&argv, options)
     const parent = parameters.At(2).Text()
     if parent != "" { argv.Append("--parent=" + parent) }
     const caller = parameters.At(1).Text()
