@@ -1,0 +1,135 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: xdg-desktop-portal-singularity\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid "%s Is Running in the Background"
+msgstr "%s se está ejecutando en segundo plano"
+
+msgid "Access ends when the app releases the device or quits."
+msgstr "El acceso termina cuando la aplicación libera el dispositivo o se cierra."
+
+msgid "Allow"
+msgstr "Permitir"
+
+#, c-format
+msgid "Allow %s to Use Global Shortcuts?"
+msgstr "¿Permitir que %s use atajos globales?"
+
+#, c-format
+msgid "Allow %s to Use USB Devices?"
+msgstr "¿Permitir que %s use dispositivos USB?"
+
+msgid "Allow an App to Use Global Shortcuts?"
+msgstr "¿Permitir que una aplicación use atajos globales?"
+
+msgid "Allow an App to Use USB Devices?"
+msgstr "¿Permitir que una aplicación use dispositivos USB?"
+
+msgid "Ask again next time it starts"
+msgstr "Volver a preguntar la próxima vez que se inicie"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Changeable in Settings, Privacy, Background Activity."
+msgstr "Se puede cambiar en Configuración, Privacidad, Actividad en segundo plano."
+
+msgid "Changeable in Settings, Privacy."
+msgstr "Se puede cambiar en Configuración, Privacidad."
+
+msgid "Choose what to share"
+msgstr "Elige qué compartir"
+
+msgid "Clipboard"
+msgstr "Portapapeles"
+
+msgid "Deny"
+msgstr "Denegar"
+
+msgid "Direct access to the selected devices."
+msgstr "Acceso directo a los dispositivos seleccionados."
+
+msgid "Don't Allow"
+msgstr "No permitir"
+
+msgid "How Long"
+msgstr "Durante cuánto"
+
+msgid "Install"
+msgstr "Instalar"
+
+msgid "Install Launcher"
+msgstr "Instalar lanzador"
+
+msgid "Keyboard"
+msgstr "Teclado"
+
+msgid "Launcher name"
+msgstr "Nombre del lanzador"
+
+#, c-format
+msgid "Let %s Control This Computer?"
+msgstr "¿Permitir que %s controle este equipo?"
+
+msgid "Let an App Control This Computer?"
+msgstr "¿Permitir que una aplicación controle este equipo?"
+
+msgid "Let it keep running in the background"
+msgstr "Deja que siga ejecutándose en segundo plano"
+
+msgid "Mouse"
+msgstr "Ratón"
+
+msgid "Move the pointer and click"
+msgstr "Mover el puntero y hacer clic"
+
+msgid "No key assigned"
+msgstr "Sin tecla asignada"
+
+msgid "No open windows. Background apps use power and data."
+msgstr "No hay ventanas abiertas. Las aplicaciones en segundo plano consumen energía y datos."
+
+msgid "No sources available"
+msgstr "No hay nada que compartir"
+
+msgid "Read and change what you copy"
+msgstr "Leer y cambiar lo que copias"
+
+msgid "Read and write"
+msgstr "Lectura y escritura"
+
+msgid "Read only"
+msgstr "Solo lectura"
+
+msgid "Share"
+msgstr "Compartir"
+
+msgid "Share your screen"
+msgstr "Compartir la pantalla"
+
+msgid "Shortcuts work while the app is in the background."
+msgstr "Los atajos funcionan aunque la aplicación esté en segundo plano."
+
+msgid "Stop and Don't Allow"
+msgstr "Detener y no permitir"
+
+msgid "Stop it from the top bar."
+msgstr "Puedes detenerla desde la barra superior."
+
+msgid "The app sees the screen and uses the mouse and keyboard."
+msgstr "La aplicación ve la pantalla y usa el ratón y el teclado."
+
+msgid "This Time"
+msgstr "Esta vez"
+
+msgid "Type and press shortcuts"
+msgstr "Escribir y usar atajos"
+
+msgid "USB Device"
+msgstr "Dispositivo USB"

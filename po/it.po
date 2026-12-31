@@ -1,0 +1,135 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: xdg-desktop-portal-singularity\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid "%s Is Running in the Background"
+msgstr "%s è attiva in background"
+
+msgid "Access ends when the app releases the device or quits."
+msgstr "L’accesso termina quando l’app rilascia il dispositivo o si chiude."
+
+msgid "Allow"
+msgstr "Consenti"
+
+#, c-format
+msgid "Allow %s to Use Global Shortcuts?"
+msgstr "Consentire a %s di usare scorciatoie globali?"
+
+#, c-format
+msgid "Allow %s to Use USB Devices?"
+msgstr "Consentire a %s di usare i dispositivi USB?"
+
+msgid "Allow an App to Use Global Shortcuts?"
+msgstr "Consentire a un’app di usare scorciatoie globali?"
+
+msgid "Allow an App to Use USB Devices?"
+msgstr "Consentire a un’app di usare i dispositivi USB?"
+
+msgid "Ask again next time it starts"
+msgstr "Chiedi di nuovo al prossimo avvio"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "Changeable in Settings, Privacy, Background Activity."
+msgstr "Si cambia in Impostazioni, Privacy, Attività in background."
+
+msgid "Changeable in Settings, Privacy."
+msgstr "Si cambia in Impostazioni, Privacy."
+
+msgid "Choose what to share"
+msgstr "Scegli che cosa condividere"
+
+msgid "Clipboard"
+msgstr "Appunti"
+
+msgid "Deny"
+msgstr "Nega"
+
+msgid "Direct access to the selected devices."
+msgstr "Accesso diretto ai dispositivi selezionati."
+
+msgid "Don't Allow"
+msgstr "Non consentire"
+
+msgid "How Long"
+msgstr "Per quanto"
+
+msgid "Install"
+msgstr "Installa"
+
+msgid "Install Launcher"
+msgstr "Installa launcher"
+
+msgid "Keyboard"
+msgstr "Tastiera"
+
+msgid "Launcher name"
+msgstr "Nome del launcher"
+
+#, c-format
+msgid "Let %s Control This Computer?"
+msgstr "Consentire a %s di controllare questo computer?"
+
+msgid "Let an App Control This Computer?"
+msgstr "Consentire a un’app di controllare questo computer?"
+
+msgid "Let it keep running in the background"
+msgstr "Lascia che resti attiva in background"
+
+msgid "Mouse"
+msgstr "Mouse"
+
+msgid "Move the pointer and click"
+msgstr "Muovere il puntatore e fare clic"
+
+msgid "No key assigned"
+msgstr "Nessun tasto assegnato"
+
+msgid "No open windows. Background apps use power and data."
+msgstr "Nessuna finestra aperta. Le app in background consumano energia e dati."
+
+msgid "No sources available"
+msgstr "Niente da condividere"
+
+msgid "Read and change what you copy"
+msgstr "Leggere e cambiare ciò che copi"
+
+msgid "Read and write"
+msgstr "Lettura e scrittura"
+
+msgid "Read only"
+msgstr "Sola lettura"
+
+msgid "Share"
+msgstr "Condividi"
+
+msgid "Share your screen"
+msgstr "Condividi lo schermo"
+
+msgid "Shortcuts work while the app is in the background."
+msgstr "Le scorciatoie funzionano anche con l’app in background."
+
+msgid "Stop and Don't Allow"
+msgstr "Ferma e non consentire"
+
+msgid "Stop it from the top bar."
+msgstr "Puoi fermarla dalla barra in alto."
+
+msgid "The app sees the screen and uses the mouse and keyboard."
+msgstr "L’app vede lo schermo e usa mouse e tastiera."
+
+msgid "This Time"
+msgstr "Questa volta"
+
+msgid "Type and press shortcuts"
+msgstr "Scrivere e usare scorciatoie"
+
+msgid "USB Device"
+msgstr "Dispositivo USB"
