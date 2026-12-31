@@ -57,12 +57,17 @@ fn colorChannel(color String, at u64) f64 {
     level / 255.0
 }
 
-/// Lets the user pick a color of the screen with hyprpicker.
+/// Lets the user pick a color of the screen with the picker of the desktop.
 fn pickColor() PortalAnswer {
     var argv = texts.NewList()
-    argv.Append("hyprpicker")
+    argv.Append(CompanionProgram("singularity-region-picker"))
+    argv.Append("--color")
     const picked = RunProgram(argv, true, sinty.CurrentEnvironment()) else problem {
         warn("ScreenshotPortal: pick_color failed: " + problem)
+        return answered(2)
+    }
+    if picked.Code > 1 {
+        warn("ScreenshotPortal: the color picker cannot take a picture of the screen")
         return answered(2)
     }
     if picked.Code != 0 || picked.Output == "" { return answered(1) }
